@@ -65,7 +65,12 @@ export const API_CONFIG = {
     },
     // "Descargar datos" de Perfil: Excel sin formato de la obra.
     tablas: {
-      excel: "/api/tablas/excel/",
+      // ADR-010: toda descarga pasa por la cola del servidor (ADR-008).
+      descargas: "/api/tablas/descargas/",
+      estimacion: "/api/tablas/descargas/estimacion/",
+      descarga: (id: number) => `/api/tablas/descargas/${id}/`,
+      reintentar: (id: number) => `/api/tablas/descargas/${id}/reintentar/`,
+      descargada: (id: number) => `/api/tablas/descargas/${id}/descargada/`,
     },
     maquinaria: {
       hub: "/api/maquinaria/hub-diario/",

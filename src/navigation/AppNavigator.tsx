@@ -15,6 +15,10 @@ import { UserRole } from "src/types/auth";
 import ObrasListScreen from "src/modules/obra/screens/ObraListScreen";
 import ServerErrorModal from "src/components/ServerErrorModal";
 import { DesignTokens } from "../styles/designTokens";
+import {
+  IconoPerfilConDistintivo,
+  SondeoDescargas,
+} from "src/modules/descargas/SondeoDescargas";
 
 // --- Skeletons for role-based screens ---
 const AprobacionAvancesScreen = () => (
@@ -92,80 +96,89 @@ export const AppNavigator = () => {
   }
 
   const hasRole = (role: UserRole) => authMeData?.roles?.includes(role);
+  // "Descargar datos" es del contratista: el sondeo y el punto también (ADR-010 D2).
+  const conDescargas = !!hasRole("CONTRATISTA");
 
   return (
-    <Tab.Navigator
-      screenOptions={({ route }) => ({
-        tabBarIcon: ({ focused, color, size }) => {
-          if (route.name === "Maquinaria") {
-            return (
-              <MaterialCommunityIcons
-                name="excavator"
-                size={size}
-                color={color}
-              />
-            );
-          }
+    <>
+      {conDescargas && <SondeoDescargas />}
+      <Tab.Navigator
+        screenOptions={({ route }) => ({
+          tabBarIcon: ({ focused, color, size }) => {
+            if (route.name === "Maquinaria") {
+              return (
+                <MaterialCommunityIcons
+                  name="excavator"
+                  size={size}
+                  color={color}
+                />
+              );
+            }
 
-          const iconName = getTabBarIconName(route.name, focused);
-          return <Ionicons name={iconName} size={size} color={color} />;
-        },
-        tabBarActiveTintColor: DesignTokens.colors.executive.primary,
-        tabBarInactiveTintColor: DesignTokens.colors.neutral[400],
-        tabBarHideOnKeyboard: true,
-        headerShown: false,
-      })}
-    >
-      {/* ADR-003 Fase 1: la sábana es el home; Reportes sube a tab de primer
-          nivel; las tabs Avances e Incidencias desaparecen (sus pantallas
-          viven en el stack de Sábana) */}
-      {hasRole("CONTRATISTA") && (
-        <>
-          <Tab.Screen
-            name="Home"
-            component={SabanaNavigator}
-            options={{ tabBarLabel: "Sábana" }}
-          />
-          <Tab.Screen
-            name="Reportes"
-            component={ReportesNavigator}
-            options={{ tabBarLabel: "Reportes" }}
-          />
-          <Tab.Screen
-            name="Maquinaria"
-            component={MaquinariaNavigator}
-            options={{ tabBarLabel: "Maquinaria" }}
-          />
-        </>
-      )}
+            const iconName = getTabBarIconName(route.name, focused);
+            const icono = <Ionicons name={iconName} size={size} color={color} />;
+            if (route.name === "Perfil" && conDescargas) {
+              return <IconoPerfilConDistintivo>{icono}</IconoPerfilConDistintivo>;
+            }
+            return icono;
+          },
+          tabBarActiveTintColor: DesignTokens.colors.executive.primary,
+          tabBarInactiveTintColor: DesignTokens.colors.neutral[400],
+          tabBarHideOnKeyboard: true,
+          headerShown: false,
+        })}
+      >
+        {/* ADR-003 Fase 1: la sábana es el home; Reportes sube a tab de primer
+            nivel; las tabs Avances e Incidencias desaparecen (sus pantallas
+            viven en el stack de Sábana) */}
+        {hasRole("CONTRATISTA") && (
+          <>
+            <Tab.Screen
+              name="Home"
+              component={SabanaNavigator}
+              options={{ tabBarLabel: "Sábana" }}
+            />
+            <Tab.Screen
+              name="Reportes"
+              component={ReportesNavigator}
+              options={{ tabBarLabel: "Reportes" }}
+            />
+            <Tab.Screen
+              name="Maquinaria"
+              component={MaquinariaNavigator}
+              options={{ tabBarLabel: "Maquinaria" }}
+            />
+          </>
+        )}
 
-      {hasRole("INSPECTOR") && (
-        <>
-          <Tab.Screen name="Obras" component={ObrasListScreen} />
-          <Tab.Screen name="Aprobacion" component={AprobacionAvancesScreen} />
-          <Tab.Screen name="Estatus" component={EstatusObrasScreen} />
-        </>
-      )}
+        {hasRole("INSPECTOR") && (
+          <>
+            <Tab.Screen name="Obras" component={ObrasListScreen} />
+            <Tab.Screen name="Aprobacion" component={AprobacionAvancesScreen} />
+            <Tab.Screen name="Estatus" component={EstatusObrasScreen} />
+          </>
+        )}
 
-      {hasRole("DESARROLLADOR") && (
-        <>
-          <Tab.Screen name="Dashboard" component={DashboardAvanceObraScreen} />
-          <Tab.Screen
-            name="Problematicas"
-            component={DashboardProblematicasScreen}
-          />
-          <Tab.Screen name="Financiero" component={DashboardFinancieroScreen} />
-        </>
-      )}
+        {hasRole("DESARROLLADOR") && (
+          <>
+            <Tab.Screen name="Dashboard" component={DashboardAvanceObraScreen} />
+            <Tab.Screen
+              name="Problematicas"
+              component={DashboardProblematicasScreen}
+            />
+            <Tab.Screen name="Financiero" component={DashboardFinancieroScreen} />
+          </>
+        )}
 
-      {hasRole("INVERSIONISTA") && (
-        <>
-          <Tab.Screen name="Dashboard" component={DashboardAvanceObraScreen} />
-          <Tab.Screen name="Financiero" component={EstatusFinancieroScreen} />
-        </>
-      )}
+        {hasRole("INVERSIONISTA") && (
+          <>
+            <Tab.Screen name="Dashboard" component={DashboardAvanceObraScreen} />
+            <Tab.Screen name="Financiero" component={EstatusFinancieroScreen} />
+          </>
+        )}
 
-      <Tab.Screen name="Perfil" component={PerfilScreen} />
-    </Tab.Navigator>
+        <Tab.Screen name="Perfil" component={PerfilScreen} />
+      </Tab.Navigator>
+    </>
   );
 };

@@ -3,6 +3,7 @@ import { jwtDecode } from "jwt-decode";
 import type Realm from "realm";
 import { telemetry } from "src/services/telemetry";
 import { queryClient, asyncStoragePersister } from "src/providers/QueryProvider";
+import { borrarArchivosDescargados } from "src/modules/descargas/carpetaDescargas";
 
 /**
  * Limpieza de cache al cambiar de identidad (ADR-004, §Prerrequisitos).
@@ -70,7 +71,8 @@ async function setCacheOwner(identity: string): Promise<void> {
 }
 
 /**
- * Borra los dos caches que sostienen datos del usuario anterior.
+ * Borra los dos caches que sostienen datos del usuario anterior, y los
+ * archivos que bajó en "Descargar datos".
  *
  * Son dos rutas distintas hacia el mismo dato viejo y hay que cerrar ambas:
  *  - Realm lo lee la UI DIRECTO (`useAvanceBase` retorna `data: cached ?? null`).
@@ -92,6 +94,15 @@ export async function wipeLocalCaches(realm: Realm): Promise<void> {
 
   queryClient.clear();
   await asyncStoragePersister.removeClient();
+
+  // Los archivos de "Descargar datos" no están en Realm ni en React Query: son
+  // archivos del caché, y fuera de la app no se ven, pero son del anterior
+  // (ADR-010 D7). Que falle no debe impedir el resto de la limpieza.
+  try {
+    await borrarArchivosDescargados();
+  } catch (error) {
+    console.warn("[CacheOwner] No se pudieron borrar las descargas:", error);
+  }
 }
 
 /**

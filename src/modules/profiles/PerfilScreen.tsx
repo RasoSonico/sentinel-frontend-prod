@@ -1,5 +1,6 @@
 // src/modules/profile/screens/PerfilScreen.tsx
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
+import { useFocusEffect } from "@react-navigation/native";
 import {
   View,
   Text,
@@ -30,6 +31,9 @@ import { usePendingReporteQueue } from "src/hooks/reportes/usePendingReporteQueu
 import { usePendingCapturaQueue } from "src/hooks/maquinaria/usePendingCapturaQueue";
 import PantallaMiFirma from "src/modules/firma/PantallaMiFirma";
 import PantallaDescargarDatos from "src/modules/descargas/PantallaDescargarDatos";
+import PuntoDescargas from "src/modules/descargas/PuntoDescargas";
+import { useObraDeDescargas } from "src/modules/descargas/SondeoDescargas";
+import { useDescargas } from "src/hooks/descargas/useDescargas";
 import { formatoPesos, hayMonto } from "src/utils/formatoPesos";
 import { duracionObra } from "./duracionObra";
 
@@ -50,6 +54,17 @@ const PerfilScreen = () => {
   // "Descargar datos" es del contratista: es quien tiene una obra asignada y
   // las tabs donde se capturan reportes y maquinaria.
   const esContratista = useAppSelector(selectIsContratista);
+  // ADR-010 D2: entrar a Perfil pregunta por las descargas, y el renglón
+  // lleva el mismo distintivo que la pestaña.
+  const { obraId: obraDescargas } = useObraDeDescargas();
+  const { distintivo, refetch: refrescarDescargas } = useDescargas(
+    esContratista ? obraDescargas : null,
+  );
+  useFocusEffect(
+    useCallback(() => {
+      if (esContratista && obraDescargas !== null) refrescarDescargas();
+    }, [esContratista, obraDescargas, refrescarDescargas]),
+  );
   const userName = useAppSelector(selectUserName) || "Usuario";
   const userEmail = useAppSelector(selectUserEmail) || "usuario@ejemplo.com";
 
@@ -360,11 +375,14 @@ const PerfilScreen = () => {
                 style={styles.menuItem}
                 onPress={() => setDescargaAbierta(true)}
               >
-                <Ionicons
-                  name="download-outline"
-                  size={24}
-                  color={DesignTokens.colors.neutral[600]}
-                />
+                <View>
+                  <Ionicons
+                    name="download-outline"
+                    size={24}
+                    color={DesignTokens.colors.neutral[600]}
+                  />
+                  <PuntoDescargas distintivo={distintivo} />
+                </View>
                 <Text style={styles.menuItemText}>Descargar datos</Text>
                 <Ionicons
                   name="chevron-forward"

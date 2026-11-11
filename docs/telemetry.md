@@ -65,6 +65,19 @@ Si la variable no está definida, el SDK se inicializa con key vacía y descarta
 | `captura_rapida_opened` | `CapturaRapidaSheet` mount (ADR-004 D13) | `obra_id`, `origen` (`fila` \| `ficha`) |
 | `cache_wiped_identity_change` | `cacheOwner` — entró un usuario distinto al dueño del cache | `pending_advances`, `pending_photos` |
 | `cache_owner_identity_unknown` | `cacheOwner` — token ilegible; no se toca el cache | — |
+| `reporte_actividades_started` | `ProviderSelectionScreen` — se arranca un reporte (ADR-006) | `obra_id`, `contratistas_count`, `supervision_count`, `area` |
+| `reporte_actividades_step_completed` | `ReporteWizardScreen` — "Siguiente" | `obra_id`, `step` |
+| `reporte_actividades_seccion_tocada` | `ReporteWizardScreen` — tap en la cinta (ADR-006 **F44**) | `obra_id`, `desde`, `hacia` |
+| `reporte_actividades_queued` | `useReporteSubmitToQueue` — el reporte entra a la cola | `obra_id`, `area`, `actividades_count`, `fotos_count`, `contratistas_count`, `supervision_count` |
+| `reporte_actividades_saved` | **Dos sitios**: el wizard al enviar con señal y `useReporteSyncWorker` al vaciar la cola | `obra_id`, `actividades_count`, `fotos_count`, `was_offline` |
+| `reporte_sync_completed` | `useReporteSyncWorker` — ciclo terminado | `reportes_synced`, `photos_synced`, `failures` |
+| `reporte_archivo_generated` | `ReporteDetailScreen` — se generó Excel o PDF | `obra_id`, `reporte_id`, `formato`, `es_autor` |
+| `reporte_foto_descartada` | `ReporteDetailScreen` — el autor suelta una foto detenida (ADR-006 **F53**) | `obra_id`, `cuantas` |
+| `reporte_actividades_descartado` | `ReporteDetailScreen` — el autor tira un reporte fallido | `obra_id`, `motivo` |
+| `descarga_pedida` | `PantallaDescargarDatos` — se crea un trabajo: "Descargar", "Generar de nuevo" o un renglón vencido (ADR-010) | `tablas`, `dias`, `fotos`, `mb_estimado` |
+| `descarga_resuelta_en_ventana` | `PantallaDescargarDatos` — quedó lista dentro de los 10 s (ADR-010 **D1**) | `segundos` |
+| `descarga_recogida` | `PantallaDescargarDatos` — archivo verificado y compartido (ADR-010 **D7**) | `horas_desde_pedido`, `reanudaciones`, `ya_estaba` |
+| `descarga_reuso_aceptado` | `PantallaDescargarDatos` — aceptó el archivo que ya existía (ADR-010 **D6**) | `horas_desde` |
 
 ### Notas sobre el estado actual
 
@@ -72,6 +85,11 @@ Si la variable no está definida, el SDK se inicializa con key vacía y descarta
 - **`incident_submitted`** no incluye `obra_id` todavía — el hook no tiene ese contexto disponible.
 - **`sync_completed`** tiene `photos_synced: 0` fijo — la sincronización de fotos aún no está instrumentada.
 - **`auth_session_expired`** tiene `had_queued_advances: false` fijo — la consulta a Realm para conteo de pendientes no está conectada.
+- **`reporte_actividades_saved` sale de dos sitios con el mismo nombre**, y la propiedad que los separa es `was_offline`: el wizard lo manda cuando el POST respondió en el acto, el worker cuando el reporte salió de la cola —y ahí `was_offline` va fijo en `true`, porque un reporte que pasó por la cola estuvo sin enviar por definición—.
+- **`was_offline` cambia de significado el 30-oct-2026** (ADR-006 F33): antes contaba `isOnline === null` como offline; desde entonces solo un `false` explícito. La serie no es comparable de un lado a otro de esa fecha.
+- **`es_autor` de `reporte_archivo_generated` solo es confiable desde el 30-oct-2026** (F40). Antes la lista lo deducía de "está por enviar", así que venía `false` para **todo** archivo generado de un reporte ya entregado.
+- **`reporte_actividades_seccion_tocada` mide si la cinta sirve.** F44 quitó la linealidad del wizard apoyándose en que se captura a lo largo de la jornada; `desde`/`hacia` es lo que puede confirmarlo o desmentirlo.
+- **Los eventos de maquinaria (ADR-009) siguen sin documentar aquí.** No es que falten en el código: falta este renglón.
 - **`captura_rapida_opened`** genera su propio `form_session_id` y lo pasa a `submitToQueue`, que lo propaga en `advance_submission_queued`. Eso habilita el mismo join de abandono que ya existe para el formulario clásico, pero sobre la ruta rápida — y comparar ambas proporciones es la medición directa de la hipótesis de la fase.
 
 ---
@@ -195,6 +213,26 @@ customEvents
 | where customDimensions.env == "prod"
 | where tobool(customDimensions.had_queued_advances) == true
 | summarize count() by bin(timestamp, 1d)
+```
+
+### Descargas: la ventana de 10 s y el reuso (ADR-010)
+
+```kql
+// ¿Está bien calibrada la ventana? Si casi nada cae dentro, sobra; si casi
+// todo cae, se puede alargar.
+customEvents
+| where customDimensions.env == "prod"
+| where name in ("descarga_pedida", "descarga_resuelta_en_ventana")
+| summarize n = count() by name, bin(timestamp, 7d)
+
+// Ofertas contra aceptaciones. La oferta la registra el backend en `traces`.
+let ofrecidas = traces
+    | where message startswith "descarga_reuso_ofrecido"
+    | summarize ofrecidas = count() by semana = bin(timestamp, 7d);
+customEvents
+| where name == "descarga_reuso_aceptado"
+| summarize aceptadas = count() by semana = bin(timestamp, 7d)
+| join kind=fullouter ofrecidas on semana
 ```
 
 ### Dev vs prod (volumen comparativo)

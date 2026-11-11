@@ -635,6 +635,122 @@ El caos no tenía una sola causa: un defecto de identidad (6), textos fijos que 
 
 ---
 
+## Enmiendas (2026-11-04, la cola no se rinde y el reporte en curso sobrevive)
+
+Tres semanas de uso real en obra. Lo que las motiva no salió de revisar código: un supervisor **perdió un día entero de captura** por tocar la tab de Reportes sin querer, el historial de una obra **terminaba en el reporte 15**, y varios reportes se quedaron **detenidos para siempre** por culpa de la señal, que es la condición normal del lugar donde se usa la app.
+
+Las tres tienen la misma forma: la app estaba diseñada para un uso que no es el que ocurre.
+
+### La cola no se rinde (F42, F48–F50)
+
+- **F42 — Dos desenlaces, no tres (reportes y sus fotos).** El techo de tres intentos se retira. Antes había tres finales posibles: se envió, se está reintentando, y **se acabaron los intentos** — un estado del que no se sale solo. Ahora solo hay dos: o el servidor contestó y dijo que no (4xx salvo 408 y 429 → se detiene, y necesita que una persona decida), o cualquier otra cosa (→ vuelve a la fila). *Un corte de red no es un veredicto.*
+
+  "Se acabaron los intentos" desaparece como causa de detención. `failed` queda reservado para el rechazo explícito del servidor, que es lo único que no se arregla insistiendo.
+
+- **F48, F49, F50 — La misma regla en las otras tres colas**: capturas de maquinaria (F48), fotos de avance (F49) y avances (F50). Eran cuatro implementaciones del mismo trámite con cuatro criterios distintos. Son cuatro por historia, no por diseño, y mientras lo sean conviene que al menos digan lo mismo.
+
+- **El presupuesto se mide en TIEMPO, no en intentos.** Espera de 5 s que se duplica en cada ciclo en vano hasta un tope de **5 min**, y se reinicia al mover algo, al volver la señal o al sincronizar a mano. Tres intentos quemados en siete segundos no significan nada en una obra donde la señal va y viene por zonas a lo largo del día: **lo único que separa un fallo de un éxito suele ser esperar**. Más de cinco minutos ya no es reintentar, es rendirse despacio.
+
+  El espaciado lo pone el ciclo, no el lazo: dormir dentro del lazo retrasaba también las fotos de los demás reportes, que no tenían nada que ver con el fallo.
+
+- **`isOnline === null` deja de contar como "sin señal"** en los cuatro workers. `null` significa *todavía no se sabe*, y colapsarlo con `false` dormía la cola justo en la ventana en que la sonda no había decidido. Paga la **deuda #2**, que F25 había dejado a medias: arregló el worker de reportes y dejó los dos de avances dormidos en esa ventana, ahora sin cartel que lo delatara.
+
+- **Un envío de avance que fallaba por red quedaba muerto para siempre.** El comentario decía que volvía a `pending`; el código solo lo marcaba como fallido. **El techo de intentos lo escondía**: como igual se agotaban, nadie notó que el camino de vuelta no existía. Al quitar el techo, el defecto quedó a la vista.
+
+- **Rescate de una sola vez** de las fotos de avance que quedaron detenidas bajo la regla vieja, y **solo si su archivo sigue en el teléfono** (`AsyncStorage` guarda la marca para no repetirlo). Revivir una foto cuyo archivo ya no existe sería devolverla a una fila donde va a volver a fallar; y revivirlas en cada arranque convertiría "detenida" en una palabra sin significado.
+
+### El reporte en curso sobrevive (F43–F46)
+
+- **F43 — El borrador vive en Realm, no en memoria. Paga la deuda #1.** Tabla propia `BorradorReporte`, **schemaVersion 21 → 22**. Lo que cerró la deuda no fue el argumento técnico —ya estaba escrito en el ADR— sino el campo: **los supervisores no usan el wizard como wizard**. Capturan a lo largo de toda la jornada, entrando y saliendo, y una salida accidental costaba el día entero.
+
+  Es tabla aparte de la cola a propósito: la cola es para lo que el usuario ya declaró terminado y va camino al servidor; el borrador es para lo que todavía está escribiendo. Dos ciclos de vida —uno lo cierra el servidor, el otro una persona o el tiempo— y juntarlos obligaría a cada lector de la cola a preguntar en cuál de los dos está parado.
+
+  **Caduca a las 36 h desde la última edición**, no desde que se abrió: un borrador que se sigue trabajando no caduca mientras se trabaja. Las 36 h cubren una jornada que cruza la medianoche y se cierra a la mañana siguiente.
+
+  **La fecha del reporte se congela al abrirlo** y se conserva al retomarlo, aunque se retome al día siguiente: el día que se documenta es aquel en que se empezó a documentar.
+
+  **Son dos hooks y la diferencia importa.** `useBorradorStore` escribe y lee por id; `useBorradoresDeReporte` además se suscribe a la tabla. El wizard usa el primero: suscribirlo a la tabla que él mismo escribe lo re-renderizaría entero —fotos incluidas— en cada guardado.
+
+- **F44 — Y dejó de ser un wizard (corrige §2).** El ADR lo diseñó como un recorrido lineal de una sentada. El campo mostró otra cosa: las actividades de la mañana, las fotos cuando se toman, las observaciones al cerrar. Así que **la cinta se toca para ir a cualquier sección**, "Siguiente" dejó de bloquear, y lo que falta para enviar se dice **una sola vez, en la Revisión**, donde está el botón que lo exige.
+
+  El modal de cierre dice **"enviar"** y ya no "guardar": guardado está desde que se captura —el borrador se escribe en cada cambio— y lo único irreversible es mandarlo.
+
+- **F45 — El verbo dice en cuál de las dos situaciones estás.** P-00 se ve idéntica al empezar y al retomar, así que **"Comenzar" sobre un reporte a medio llenar se lee como si fuera a tirar lo anterior**. Al retomar dice **"Continuar el llenado"**.
+
+- **F46 — Se recuerda la sección donde se quedó** (`ultimaSeccion`, **schemaVersion 22 → 23**). La pantalla de encuadre se ve igual llena que vacía, así que caer ahí al retomar obliga a preguntarse si el reporte empezó de nuevo; devolver al usuario a sus actividades contesta esa pregunta sin texto.
+
+  **Solo las cuatro secciones.** Componer una actividad, la cámara y el visor de una foto quedan fuera: reabrir ahí no devuelve a lo que estabas haciendo, deja dentro de una tarea que ya habías cerrado.
+
+  **Navegar NO toca `updatedAt`.** Pasear por la cinta no es editar, y si contara, un wizard abierto mantendría vivo para siempre un borrador que nadie está llenando.
+
+### El historial de la obra (F47, F51)
+
+- **F47 — La lista se pagina (corrige §8).** El servidor entrega de 15 en 15; la app leía la primera página y tiraba `next`, así que **el historial terminaba en el reporte 15** y los anteriores seguían ahí sin forma de alcanzarlos. `useInfiniteQuery`, y se pide la siguiente con medio alto de pantalla por delante: en obra se arrastra con guantes y con prisa.
+
+  Páginas y no `page_size=100`: subir el tope **mueve el muro, no lo quita**, y obligaría a bajar cien reportes cada vez que se abre la pantalla en una app que trabaja con señal intermitente.
+
+- **La llave persistida se versiona: `reportesPorObra.v2`.** `useQuery` y `useInfiniteQuery` guardan formas distintas bajo la misma llave, y el caché se persiste en AsyncStorage: al abrir la app con la versión nueva se rehidrataba la forma vieja y la consulta infinita leía `pages` de algo que no lo tenía — **pantalla gris al entrar a Reportes**. Cambiar la llave hace imposible esa lectura. **Cualquier cambio futuro de forma bajo esta llave tiene que subir el número.**
+
+- **F51 — El conteo es el de la obra, no el de lo descargado.** El encabezado mostraba `filas.length`, que con paginación es el tamaño de lo cargado: una obra con 200 reportes decía **"15"** hasta que alguien arrastrara al final. Se usa el `count` que viene en cada página.
+
+- **Entrar a la tab trae lo nuevo.** El cliente tiene `refetchOnMount: false` como default global, que es correcto para datos propios y equivocado para éstos: **esta lista la escriben otros**, y una lista de trabajo ajeno que no se actualiza al abrirla miente por omisión.
+
+  El refresco **trunca a la primera página** antes de pedir: `refetch()` de una consulta infinita rebaja *todas* las páginas cargadas, o sea una petición por página solo para volver al principio. Una, no cinco.
+
+### La evidencia detenida tiene salida (F53)
+
+- **F53 — El autor puede descartar una foto que el servidor nunca va a aceptar.** Mientras quede una foto declarada y sin subir, el servidor se niega a generar el documento —con razón: le falta evidencia que su autor dijo haber tomado—. Era el único bloqueo sin salida que quedaba en el módulo. Reintentar es el primer recurso; esto es el último, y por eso va en rojo y debajo.
+
+  **Exige señal, y lo dice antes de intentarlo**: la fila que estorba vive en el servidor, así que soltarla solo en local dejaría el reporte igual de atorado y al usuario creyendo que lo resolvió. Si la foto nunca llegó a declararse —sin `fotoRemotaId`— no hay nada que pedirle al servidor y se quita y ya.
+
+  Endpoint nuevo: `DELETE /api/reportes/fotos/<pk>/` (B36).
+
+- **El tope de fotos por reporte pasa de 6 a 15 (corrige §4).** **Nunca fue geometría.** Nació en 6 porque el machote traía una rejilla de evidencia fija y paginar anexos estaba fuera de alcance; hoy el paginador del servidor parte las fotos en renglones de tres y abre hoja nueva cuando no caben. El tope de hoy es de captura: **en campo con 6 no alcanzaba** —entre 4 y 10 según el frente—.
+
+  El precio es el peso: cada foto va a 1920 px de ancho con calidad 0.85 y pesa **~540 KB** en promedio —medido en Blob el 10-nov-2026 sobre 100 fotos; las más recientes van de 350 a 770 KB y las verticales pesan más—, así que 15 son **~8 MB** que con señal débil tardan en llegar. **Tardan, no se pierden** — eso lo garantiza F42.
+
+  *(La cifra se corrigió dos veces. El primer texto decía "~600 KB por foto, ~9 MB por reporte", sin medir. El segundo la cambió a ~220 KB y ~3.3 MB, deducidos del comentario de `PLAZO_SUBIDA_MS` y de `LogoTests` del backend, también sin medir. `medir_blob` (ADR-008 del backend, §Línea base) da **541 KB**. Se deja anotado porque las dos cifras estuvieron en comentarios del código.)*
+
+  `MAX_FOTOS` es espejo de `MAX_FOTOS_POR_REPORTE` del backend. **Si cambia de un lado y no del otro, el POST rebota con 400 cuando el usuario ya creía haber cerrado** — que es exactamente lo que pasó el 4-nov entre el build nuevo y el backend sin desplegar.
+
+### Zona y frente: la actividad dice dónde (F52)
+
+- **F52 — Dos campos opcionales arriba de la descripción**, texto libre de 60. Libres porque lo que significan **cambia con la obra**: en una carretera la zona es un cadenamiento ("85+500 al 89+900") y el frente una etapa ("Despalme"); en un aeropuerto la zona es un edificio y el frente un sistema. Un catálogo obligaría a dar de alta valores antes de poder capturar. Opcionales porque **un campo obligatorio que no aplica se llena con basura**: una obra que no use frentes acabaría escribiendo "N/A" en todos los renglones.
+
+- **Los chips ofrecen, no prellenan.** Debajo de cada campo aparecen los valores ya usados **en ESE reporte**. La diferencia importa: un valor puesto por la app es un valor que nadie decidió, y quien cambia de tramo sin fijarse dejaría impreso el anterior.
+
+  **"Guardar y seguir" sí los conserva**, y no es una excepción a la regla: ese valor lo acaba de escribir el usuario. Encadenar actividades del mismo frente es justo el caso que ese botón existe para servir.
+
+- **Se imprimen como rótulo sobre la actividad**: `85+500 AL 89+900 · DESPALME`. Con uno solo de los dos, el separador no cuelga. **Sin ninguno no se pinta nada, ni un renglón en blanco**: la obra que no los use obtiene el documento idéntico al de antes de esta reforma.
+
+- **`rotuloDeUbicacion` es espejo deliberado de `Actividad.rotulo` del backend.** No es duplicación por descuido: el documento lo pinta el servidor, y la Revisión tiene que enseñar exactamente lo que se va a imprimir **también sin señal**, que es cuando más se usa. Lo que sí sería defecto es que se separaran, y por eso **las dos tienen prueba** y las dos afirman lo mismo.
+
+- **Un borrador abierto antes de F52 no trae los campos.** Se completan **al rehidratarlo desde Realm** —el único sitio donde lo guardado vuelve a ser estado—, no en cada consumidor. Sin eso, el primer `.trim()` —el de las sugerencias— revienta con `Cannot read property 'trim' of undefined`. Mismo tratamiento que `takenAt`.
+
+  **Es el patrón, no el caso.** Un borrador vive 36 h, una fila en cola puede tardar días y el caché de React Query se persiste: los tres pueden traer una forma más vieja que el código que la lee. La cura es normalizar **en la frontera**, no en cada lector.
+
+### El motivo del rechazo llega a quien capturó (F54)
+
+- **F54 — La franja de un reporte detenido dice por qué.** Decía *"El servidor rechazó el reporte (400). Error al enviar el reporte"*: dos frases para repetir lo que el título ya decía, más un número que no significa nada en la obra. **El motivo —que el servidor sí mandaba— se perdía en el camino.**
+
+  La causa estaba en `handleGlobalApiError`: buscaba `data.message`, una llave que **DRF no escribe nunca** —contesta `{"detail": …}` o `{"campo": ["…"]}`—. La extracción fallaba siempre, así que todos los rechazos salían con la misma frase genérica. **El arreglo beneficia a los cuatro módulos**, que pasan por ahí.
+
+- **Nunca se enseña el nombre del campo.** `proveedor_ids` es vocabulario nuestro, no de quien captura. También se recorta la lista de ids con que terminan dos mensajes del backend (`"…no existen: [3, 7]."` → `"…no existen."`): un número interno no le deja hacer nada distinto. Completo sigue en `console.error`.
+
+- **Solo se enseña lo que parece español.** El backend corre con `LANGUAGE_CODE = 'en-us'`, así que mezcla nuestros mensajes con los de fábrica de DRF (*"This field may not be blank"*), que aparecen cuando el payload va mal formado — **defecto nuestro, no algo que el usuario pueda corregir**. Se distingue por **idioma** y no por una lista de las frases del framework: esa lista se queda vieja en cuanto cambian una palabra.
+
+- **Sin motivo presentable: "Error inesperado, intenta nuevamente".** No se menciona al servidor, que a quien está en obra no le dice nada, y el botón Reintentar está justo debajo. `ApiError` lleva `razon` aparte de `message` porque `message` siempre trae algo —la cadena por omisión de quien llamó— y desde fuera no se podían distinguir.
+
+### Deuda técnica derivada
+
+- **Los otros tres workers conservan el código numérico en el texto.** Avances, fotos de avance y maquinaria ya heredan el motivo real, pero su frase sigue siendo *"El servidor rechazó el avance (400). …"*. Un renglón cada uno.
+- **Dos mensajes del backend traen identificadores.** Se recortan del lado del cliente; mejor sería que el servidor dijera el **nombre** del proveedor o de la foto (B38).
+- **`LANGUAGE_CODE = 'en-us'` en el backend.** Ponerlo en español haría legibles también los mensajes de fábrica de DRF y volvería innecesaria la regla del idioma de F54.
+- **Un reporte detenido no deja quitarle fotos**: solo Reintentar o Descartar el reporte entero. Si el rechazo es por contenido —como el tope de fotos del 4-nov—, el usuario ve el motivo y no tiene con qué actuar. Hoy el caso concreto desapareció al subir el tope; el callejón no.
+- **Telemetría nueva sin documentar hasta hoy**: `reporte_actividades_seccion_tocada` (F44) y `reporte_foto_descartada` (F53). Siguen faltando `reporte_detail_opened`, `reporte_abrir_desde_aviso` y `reporte_detalle_abierto_en_camino`.
+
+---
+
 ## Deuda técnica
 
 Estado al 2026-10-12, ordenada por riesgo. Las que cerraron se conservan tachadas para que no se vuelvan a abrir.
@@ -643,16 +759,14 @@ Estado al 2026-10-12, ordenada por riesgo. Las que cerraron se conservan tachada
 
 - ~~**`AnchoredMenu` como componente compartido.**~~ Vive en `src/components/common/`, junto a `BottomSheetMenu` (F14).
 - ~~**Deuda #12 heredada del ADR-003 (limpieza de caché al cambiar de identidad).**~~ Pagada en la Fase 2: identidad por el claim `oid`, `deleteAll()` de Realm y `removeClient()` del caché persistido. Los contadores de ese wipe se extendieron para cubrir reportes (F21).
+- ~~**Deuda #1 — el borrador del wizard no se persiste.**~~ Pagada por **F43**: vive en Realm, en tabla propia, con caducidad de 36 h desde la última edición. Lo que la cerró no fue el argumento técnico —que llevaba escrito desde el 12-oct— sino que un supervisor perdió un día entero de captura.
+- ~~**Deuda #2 — los workers de avances siguen con `!isOnline`.**~~ Pagada por **F42, F48–F50**: los cuatro workers tratan `isOnline === null` como "todavía no se sabe" y lo intentan igual. De paso dejaron de tener cuatro criterios distintos de reintento.
 
 ### Abierta
 
-1. **El borrador del wizard no se persiste — riesgo medio, decidido a corregir.** Vive en memoria (F2). La ventana de pérdida va desde que se abre el wizard hasta que se toca "Enviar"; una vez en la cola, está en Realm y sobrevive a todo. **Pero esa ventana es la más larga del flujo y contiene todo el trabajo del usuario**: actividades escritas, fotos encuadradas, observaciones. Si Android mata la app —llamada, cámara, memoria baja— se pierde entero.
+1. ~~**El borrador del wizard no se persiste.**~~ **Pagada por F43** (4-nov-2026). Ver *Pagada*. Se conserva el número para no mover las referencias al resto de la lista.
 
-   El caso que lo decidió, planteado por el autor: *terminó el informe y por X o Y no lo pudo enviar para que se fuera a la cola.* Trabajo completo, cero recuperable. **Decidido: se persiste.** Falta elegir si se guarda en cada cambio o con rebote, y qué ocurre al reabrir la app con un borrador a medias.
-
-2. **`useAdvanceSyncWorker` y `usePhotoSyncWorker` siguen con `!isOnline` — riesgo medio.** F25 arregló el worker de reportes y sembró `useNetworkStatus`, pero los de avances conservan el defecto: `null` ("todavía no se sabe") se colapsa con `false` ("no hay red"), así que **el worker se duerme durante la ventana de incertidumbre**. F41.3 pagó la mitad visible —la franja ya no dice "Modo sin conexión" mientras no se sabe—, pero **los dos workers de avances siguen dormidos en esa ventana**: ahora sin cartel que lo delate.
-
-   La siembra con `NetInfo.fetch()` redujo esa ventana de potencialmente infinita a un viaje redondo. **Pero si en algún dispositivo ese `fetch()` falla o se cuelga, `isOnline` se queda en `null` y los dos workers de avances no despiertan nunca.** El arreglo es una línea por guarda (`isOnline === false`); lo que cuesta es volver a verificar el sync de avances y fotos completo, que es camino de producción.
+2. ~~**`useAdvanceSyncWorker` y `usePhotoSyncWorker` siguen con `!isOnline`.**~~ **Pagada por F42 y F48–F50** (4-nov-2026). Ver *Pagada*.
 
 3. **`ReordenarFotos` funciona pero no está optimizado.** El drag con gesture-handler + reanimated se escribió sin poder probarlo en dispositivo; verificado después. Pendiente de pulido, no de corrección.
 
@@ -681,6 +795,12 @@ Estado al 2026-10-12, ordenada por riesgo. Las que cerraron se conservan tachada
 13. **Un reporte `done` con una foto fallida permanente conserva su fila en la cola — riesgo bajo.** La purga del reporte está condicionada a que no le queden fotos (F35), así que una foto que agota sus intentos lo deja en Realm indefinidamente. No es una fuga nueva —esa foto ya se quedaba— y el usuario puede descartar desde el detalle, pero no hay limpieza automática.
 
 14. **`was_offline` de `reporte_actividades_saved` cambia de significado el 30-oct-2026** (F33). Antes contaba `isOnline === null` como offline; ahora solo un `false` explícito. La serie no es comparable de un lado a otro de esa fecha.
+
+15. **Los otros tres workers conservan el código numérico en el texto del error — riesgo bajo.** Desde F54 los cuatro reciben el motivo real del servidor, pero avances, fotos de avance y maquinaria siguen anteponiéndole *"El servidor rechazó el avance (400)."*. Es un renglón en cada uno; no se hizo junto con F54 para no tocar tres caminos de producción en el mismo cambio.
+
+16. **Un reporte detenido no deja quitarle fotos — riesgo bajo.** Desde F54 el usuario lee por qué lo rechazaron, pero si el motivo es de contenido solo tiene Reintentar o Descartar el reporte entero. El caso que lo destapó —el tope de fotos del 4-nov— desapareció al subir el tope a 15; el callejón no.
+
+17. **La frontera "lo guardado vuelve a ser estado" no está escrita en un solo sitio — riesgo medio.** Tres almacenes pueden devolver una forma más vieja que el código que la lee: el borrador de Realm (36 h), una fila en cola (días) y el caché persistido de React Query. F47 y F52 arreglaron un caso cada uno, y los dos por el mismo motivo. Hoy la cura es disciplina —normalizar al rehidratar, nunca en el consumidor—, no una pieza.
 
 ---
 
@@ -734,8 +854,25 @@ Orden sugerido, con validación entre etapas: **(1)** clases Realm y worker de s
 
 ---
 
+## Enmienda (2026-11-09, las fotos salen del módulo)
+
+### F55 — Las fotos del reporte se exportan en "Descargar datos"
+
+**ADR-010** (descargas asíncronas y Reporte Fotográfico) agrega una segunda salida para las fotos capturadas aquí: además de imprimirse en el documento del reporte, se exportan en un libro de Excel por rango de fechas desde Perfil → Descargar datos. Las consecuencias para este módulo:
+
+**El pie de foto tiene dos destinos.** `MAX_CARACTERES_PIE = 50` se fijó por el ancho impreso del bloque de 312 pt del documento, no por la interfaz. En la hoja del Reporte Fotográfico la caja es de 400 px. **El tope no cambia** —manda el documento, que es el más estrecho— pero quien lo toque en el futuro ya no decide por un solo consumidor.
+
+**Lo que el usuario escribe en el pie sale de la obra.** Hasta hoy el pie vivía dentro del documento del reporte; ahora viaja en un archivo que se manda por WhatsApp y correo. No cambia nada de la captura, pero sí lo que está en juego al escribirlo.
+
+**Una foto sigue sin poder ubicarse.** Las fotos cuelgan del reporte, no de una actividad, así que el Reporte Fotográfico imprime `Reporte No: {folio}` y **no** la zona ni el frente de F52. Con varias actividades en un reporte, "la zona de esta foto" no existe, y ponerla sería afirmar algo que nadie verificó — el mismo criterio que rige el conteo de frentes en el documento. **El día que este módulo permita vincular una foto a una actividad, la zona y el frente entran sin discusión**, y ése es el desbloqueo: está de este lado, no del servidor.
+
+**Lo que NO cambia:** la captura, la cola offline, el borrador en Realm, el wizard y la generación del documento. Ninguno se toca.
+
+---
+
 ## Ver también
 
+- `docs/adr/ADR-010-descargas-asincronas.md` — el Reporte Fotográfico y la pantalla de descargas; segundo consumidor de estas fotos
 - `docs/ux/ux-spec-02.html` — UX-SPEC-02 FINAL: el flujo, las láminas de cada pantalla y la geometría del documento
 - `docs/ux/reportes-despues-de-guardar.html` — UX-SPEC-02, Enmienda A: el tramo de después de guardar (F32–F40)
 - `docs/adr/ADR-007-maquinaria-jornada-sheet.md` — D11, patrón "cerrado"; F33 deliberadamente NO lo usa

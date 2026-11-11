@@ -59,3 +59,10 @@ export const diasDe = ({ desde, hasta }: Periodo): number => {
 
 /** El mismo tope que el servidor: un año. */
 export const MAX_DIAS = 366;
+
+/**
+ * Con el Reporte Fotográfico el tope baja a 31 días (ADR-010 D5), espejo de
+ * `DESCARGAS_MAX_DIAS_FOTOS` del servidor. Todos los atajos del selector
+ * caben, así que solo un rango elegido a mano puede pasarse.
+ */
+export const MAX_DIAS_FOTOS = 31;

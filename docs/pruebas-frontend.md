@@ -286,6 +286,112 @@ cambio de red también los alcanza.
 | 50 | Abre la app en frío con cosas en la cola | Entra directo a "Sincronizando…", sin el parpadeo rojo previo |
 | 51 | Pone el modo avión | "Modo sin conexión" en rojo, **igual que antes**: un `false` confirmado no cambió de comportamiento |
 
+### La cola no se rinde (ADR-006 F42, F48–F50)
+
+**La regla que se prueba: un corte de red no es un veredicto.** "No se envió"
+solo puede salir cuando el servidor contestó y dijo que no. Cualquier otra
+cosa vuelve a la fila, por mucho que tarde.
+
+El guión 52 es el importante y es el más incómodo de montar: **hay que
+quedarse sin señal un rato largo**, no apagar y prender. Es la condición
+normal de una obra y es justo la que mataba reportes.
+
+| # | El usuario hace | Debe ver |
+|---|---|---|
+| 52 | Guarda un reporte y pasa **media hora** con señal intermitente o nula | Sigue diciendo "Enviando" o "Por enviar". **Nunca** "No se envió". Al volver la señal, sube |
+| 53 | Guarda sin señal, cierra la app, la reabre al día siguiente con señal | El reporte sube solo. Nada quedó detenido por haber pasado la noche |
+| 54 | Toca Sincronizar después de un rato largo sin red | El intento es **inmediato**: no espera a que venza la pausa que venía creciendo |
+| 55 | Abre la app tras actualizarla, con fotos de avance detenidas desde antes | Vuelven a la fila **una sola vez**. Al reabrir otra vez no se revive nada, y las fotos cuyo archivo ya no está en el teléfono siguen detenidas |
+| 56 | Fuerza un rechazo del servidor (p. ej. un reporte con más fotos de las que el backend acepta) | Se detiene **y dice por qué**, en español y sin códigos. Ofrece Reintentar y Descartar |
+
+### El reporte en curso sobrevive (ADR-006 F43–F46)
+
+**La regla: salir no es tirar.** El guión 58 es el que reproduce el caso real
+que originó todo —un supervisor perdió un día entero de captura—.
+
+| # | El usuario hace | Debe ver |
+|---|---|---|
+| 57 | Captura tres actividades y dos fotos, sale a otra tab y vuelve a Reportes | "Tienes un reporte en curso", con sus conteos. El botón dice **"Continuar el llenado"**, no "Comenzar" |
+| 58 | A media captura, mata la app desde el selector de aplicaciones y la reabre | El borrador está **completo**: actividades, fotos con su imagen, conclusión, firma |
+| 59 | Retoma un borrador que dejó en el paso 3 | Abre en el **paso 3**, no en la pantalla de encuadre |
+| 60 | Deja un borrador anoche a las 20:00 y lo retoma hoy a las 8:00 | Sigue vivo, y la fecha del reporte es **la de ayer**: el día que se documenta es aquel en que se empezó |
+| 61 | Abre el wizard, pasea por la cinta sin escribir nada y sale; repite durante dos días | El borrador **caduca igual** a las 36 h: navegar no es editar |
+| 62 | Elige "Nuevo" sobre un reporte en curso | Pide confirmación y, al confirmar, el anterior se va de verdad |
+| 63 | Toca una sección de la cinta estando en otra | Va directo, sin pasar por las de en medio. Nada bloquea el paso |
+| 64 | Actualiza la app teniendo un borrador de la versión anterior y lo abre | **No truena.** Zona y frente salen vacíos y se pueden llenar |
+
+### El historial de la obra (ADR-006 F47, F51)
+
+Hace falta una obra con **más de 15 reportes**. Si no la hay en producción, es
+el guión que se queda sin probar hasta que la haya — y conviene decirlo, no
+darlo por bueno.
+
+| # | El usuario hace | Debe ver |
+|---|---|---|
+| 65 | Abre una obra con 30 reportes y arrastra hasta el final de la lista | Carga los siguientes **antes** de llegar al borde. El historial no termina en el 15 |
+| 66 | Mira el contador del encabezado al abrir esa obra | Dice **30**, no 15: el total de la obra, no lo que lleva bajado |
+| 67 | Otra persona de la obra guarda un reporte; él entra a la tab Reportes | Aparece **sin** hacer pull-to-refresh |
+| 68 | Actualiza desde una versión anterior y entra a Reportes | La pantalla **no** se queda gris ni truena (llave `reportesPorObra.v2`) |
+
+### La evidencia detenida tiene salida (ADR-006 F53)
+
+| # | El usuario hace | Debe ver |
+|---|---|---|
+| 69 | Tiene un reporte con una foto detenida y **sin señal**, y toca Quitar | Un aviso de que necesita señal. **No se quita nada** ni localmente |
+| 70 | Lo mismo con señal, y confirma | La foto desaparece, el reporte queda **Disponible** y salen los botones de generar |
+| 71 | Captura 15 fotos en un reporte | Las acepta todas, y el documento sale con las 15 paginadas |
+| 72 | Intenta la 16 | El tope se lo impide en la app, no con un error del servidor |
+
+### Zona y frente (ADR-006 F52)
+
+| # | El usuario hace | Debe ver |
+|---|---|---|
+| 73 | Captura una actividad con zona y frente y empieza la segunda | Los valores anteriores aparecen como **chips debajo del campo**, y los campos están **vacíos**: ofrecen, no prellenan |
+| 74 | Usa "Guardar y seguir" | Zona y frente **sí** se conservan: ese valor lo acaba de escribir él |
+| 75 | Mira la Revisión de un reporte con zona y frente | El rótulo `85+500 AL 89+900 · DESPALME` sobre la descripción, **igual que en el documento** |
+| 76 | Captura un reporte **sin** zona ni frente y genera el PDF | Sale idéntico al de antes de esta reforma: **ni rótulo ni renglón en blanco** |
+| 77 | Llena solo uno de los dos | Se imprime ese, **sin el separador `·` colgando** |
+| 78 | Genera Excel y PDF del mismo reporte con rótulos | Los dos los traen. Un reporte que se lee distinto según el formato no es el mismo reporte |
+
+### El motivo del rechazo (ADR-006 F54)
+
+| # | El usuario hace | Debe ver |
+|---|---|---|
+| 79 | Provoca un rechazo del servidor y abre el detalle del reporte | La franja dice el motivo **en español**, sin el código `(400)` y sin nombres de campo como `proveedor_ids` |
+| 80 | Provoca un rechazo que el servidor no explica en español | **"Error inesperado, intenta nuevamente"**, sin mencionar al servidor |
+
+### Descargar datos (ADR-010)
+
+Corrida en dispositivo físico (Android) el 10-nov-2026, contra el backend desplegado.
+
+| # | El usuario hace | Debe ver | Estado |
+|---|---|---|---|
+| 81 | Pide solo Actividades de una semana | La hoja de compartir se abre sola, sin pasar por "Podrás revisar en Perfil" | Pasó |
+| 82 | Pide algo que tarda más de 10 s (fotos de varios días) | "Podrás revisar en Perfil cuando esté listo." sobre el botón | Pasó |
+| 83 | Se queda en la pantalla hasta que ese archivo termina | El renglón cambia a "Listo". La hoja de compartir **no** se abre sola | Pasó |
+| 84 | Sale de la pantalla y espera a que termine | Punto verde en la pestaña Perfil y en "Descargar datos"; se apaga al bajar el archivo | Pasó |
+| 85 | Corta el WiFi en "Generando el archivo…", reconecta y espera **sin tocar nada** | El punto verde aparece en segundos, sin abrir Perfil ni reiniciar (E10) | Pasó (con E10; antes fallaba) |
+| 86 | Toca "Listo" en un archivo grande (un mes con fotos) y corta el WiFi a media bajada | "La bajada se cortó. Tócalo otra vez para continuar." | **Pendiente** |
+| 87 | Reconecta y vuelve a tocar ese renglón | Continúa —termina más rápido que la primera vez— y el Excel abre bien en la computadora | **Pendiente** |
+| 88 | Igual que 86, pero **mata la app** a media bajada y la vuelve a abrir | Al tocar el renglón, continúa desde donde iba | **Pendiente** |
+| 89 | En modo avión, toca un renglón "Bajado" | Se abre la hoja de compartir sin bajar nada | Pasó |
+| 90 | Pide exactamente lo mismo que ya bajó | "Nada ha cambiado desde tu última descarga." y solo "Bajar el mismo" | Pasó |
+| 91 | Sube una foto en un reporte de ese periodo y vuelve a pedir lo mismo | "Ahora hay 1 foto más…" con "Bajar el que hay" y "Generar de nuevo" | Pasó |
+| 92 | Pide lo mismo mientras se está generando | "Ya lo estás generando."; **no** aparece un segundo renglón | Pasó |
+| 93 | Marca fotos con más de 31 días, en los dos órdenes (rango y luego fotos, y al revés) | Botón apagado con su mensaje; el rango **no** se recorta | Pasó |
+| 94 | Solo fotos, en un periodo sin fotos | "No hay fotos en ese periodo." y el botón apagado | Pasó |
+| 95 | Sin señal, antes de tocar | "Necesitas conexión para descargar." | Pasó |
+| 96 | Con las tres casillas marcadas, quita y pone Maquinaria | El texto de fotos y MB **no** parpadea ni se recalcula | Pasó (con la corrección) |
+| 97 | Cierra sesión y entra otra persona en el mismo teléfono | Ni el punto ni las descargas del anterior | **Pendiente** |
+| 98 | Entra un usuario que no es contratista | No ve "Descargar datos" ni punto en Perfil | **Pendiente** |
+| 99 | Mata la app en "Generando el archivo…" y la vuelve a abrir | El archivo se genera igual: renglón "Listo" y punto verde; al tocarlo comparte y pasa a "Bajado" | Pasó |
+
+**No se prueban a mano:**
+- **El punto rojo** necesita que el servidor falle por infraestructura.
+- **"Venció"** tarda 7 días.
+
+Los dos los cubren las pruebas del backend (`tablas/tests_cola.py`, `tests_descargas.py`). En iPhone, matar la app a media bajada obliga a bajar desde cero (ADR-010 E4).
+
 ### Firma
 
 **El guión más importante de este bloque es el 17.** La fluidez del trazo no la
