@@ -20,7 +20,9 @@ import { useBorradorReporte } from "../state/BorradorReporteContext";
 /**
  * Paso 2 · Fotos (ADR-006, Decisión 4).
  *
- * **0–6 fotos, opcionales; pie obligatorio por foto.** El pie es obligatorio
+ * **Hasta `MAX_FOTOS` (15 desde F53), opcionales; pie obligatorio por foto.**
+ * El tope nació en 6 por la rejilla del machote y dejó de ser de papel: el
+ * documento ya pagina las filas que haga falta. El pie es obligatorio
  * porque una foto sin descripción no es evidencia: el cliente la recibe sin
  * saber qué está viendo. Pero la foto **nunca se descarta** por no tenerlo —
  * destruir trabajo del usuario para forzar una regla de formato es

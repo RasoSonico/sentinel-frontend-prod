@@ -158,9 +158,10 @@ export const requestBulkUpload = async (
  * las siguientes se intentaban.
  *
  * Es más largo que el de la API porque aquí viajan bytes —una foto del reporte
- * pesa ~220 KB a 1920 px— y en obra el ancho de banda es el que es. Noventa
- * segundos alcanzan para subirla a ~2.5 KB/s; por debajo de eso no hay subida
- * que valga, y seguir esperando solo gasta batería.
+ * pesa ~540 KB a 1920 px, medido en Blob el 10-nov-2026; las más pesadas,
+ * ~770 KB— y en obra el ancho de banda es el que es. Noventa segundos alcanzan
+ * para subir la promedio a ~6 KB/s y la más pesada a ~8.5 KB/s; por debajo de
+ * eso no hay subida que valga, y seguir esperando solo gasta batería.
  */
 export const PLAZO_SUBIDA_MS = 90_000;
 

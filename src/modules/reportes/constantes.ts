@@ -48,8 +48,10 @@ export const etiquetaDeArea = (valor: string): string =>
  * manden. El tope de hoy es de captura, no de papel — en campo con 6 no
  * alcanzaba.
  *
- * El precio de subirlo es el peso: cada foto va a 1920 px y ~600 KB, así que
- * 15 son ~9 MB que con señal débil tardan en llegar. Tardan, no se pierden.
+ * El precio de subirlo es el peso: cada foto va a 1920 px de ancho con calidad
+ * 0.85 y pesa ~540 KB en promedio (medido en Blob el 10-nov-2026 sobre 100
+ * fotos; las verticales pesan más), así que 15 son ~8 MB que con señal débil
+ * tardan en llegar. Tardan, no se pierden.
  */
 export const MAX_FOTOS = 15;
 

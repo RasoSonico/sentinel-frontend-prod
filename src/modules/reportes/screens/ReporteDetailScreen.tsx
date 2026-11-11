@@ -573,7 +573,7 @@ export default function ReporteDetailScreen() {
             }
             texto={
               enCola?.errorMessage ??
-              "El servidor no aceptó el reporte y no se dijo por qué."
+              "Error inesperado, intenta nuevamente"
             }
           />
         ) : linea ? (

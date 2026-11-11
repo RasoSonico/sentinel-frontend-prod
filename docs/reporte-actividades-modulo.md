@@ -68,14 +68,15 @@ Esa regla vale para el chip de la lista y no cambia. **En el detalle sí se dice
 | `/api/firma/mia` | GET · PUT · DELETE | La firma del perfil | `firmaApi` |
 | `/api/reportes/fotos/upload/` | POST | SAS de escritura | `reporteService` |
 | `/api/reportes/fotos/confirm-upload/` | POST | Confirmación + thumbnail | `reporteService` |
+| `/api/reportes/fotos/{id}/` | DELETE | Descartar una foto que nunca subió — **solo el autor** | `reporteService.descartarFotoDeReporte` |
 
-**El wizard no abre ninguna ruta de red.** `useProveedores` en P-00 y `useMiFirma` en la Revisión son las únicas consultas del flujo de captura, y las dos sirven desde caché cuando no hay señal — la de la firma con `staleTime` de un mes a propósito, porque firmar es obligatorio y se cierra en obra. Del paso 1 en adelante todo es memoria y cola.
+**El wizard no abre ninguna ruta de red.** `useProveedores` en P-00 y `useMiFirma` en la Revisión son las únicas consultas del flujo de captura, y las dos sirven desde caché cuando no hay señal — la de la firma con `staleTime` de un mes a propósito, porque firmar es obligatorio y se cierra en obra. Del paso 1 en adelante todo es borrador y cola, y desde F43 el borrador también está en Realm.
 
 **La Revisión lleva el bloque de firma y el botón de guardar no se habilita sin ella.** Si la persona tiene firma dada de alta aparece puesta sola; si no, la dibuja ahí mismo. Ver ADR-008 y, del lado del servidor, ADR-006 del repo backend.
 
 ### Main Data Models
 
-**Cola offline (Realm, `schemaVersion` 14):**
+**Cola offline (Realm; la base va en `schemaVersion` 23, la cola del reporte nació en la 13):**
 
 ```
 PendingReporteSubmission
@@ -91,12 +92,27 @@ PendingReportePhotoSubmission
   status: waiting | uploading | done | failed
 ```
 
-**Borrador del wizard:** `BorradorReporteContext` (React context + `useReducer`). **En memoria, no en Realm** — ver deuda #1 del ADR-006.
+**Borrador del wizard (Realm, `schemaVersion` 22 → 23):**
+
+```
+BorradorReporte
+  _id                ← UUID local; NO es el `client_id`, ese se acuña al encolar
+  constructionId, constructionName, fechaReporte, area, conclusion
+  actividadesJson, fotosJson          ← con su id local y el `localUri`
+  proveedorIdsJson, contratistasJson, supervisionJson
+  firmaJson          ← geometría, o null mientras no se firma
+  ultimaSeccion      ← paso1…paso4, para retomar donde se quedó (F46)
+  createdAt, updatedAt                ← la caducidad de 36 h cuelga de updatedAt
+```
+
+**Vive en Realm desde F43**, no en memoria: paga la deuda #1 del ADR-006. `BorradorReporteContext` sigue siendo la cara que usa el wizard, pero detrás escribe a Realm en cada cambio. Es tabla aparte de la cola a propósito — la cola es para lo que el usuario ya declaró terminado; el borrador, para lo que todavía está escribiendo.
+
+**Caduca a las 36 h desde la última edición**, no desde que se abrió. Navegar entre secciones **no** cuenta como edición: si contara, un wizard abierto mantendría vivo para siempre un borrador que nadie llena.
 
 ### Interaction Flow (Diagram)
 
 ```
-P-00 ──[contratistas + supervisión + área]──> borrador (memoria)
+P-00 ──[contratistas + supervisión + área]──> borrador (Realm, 36 h)
                                                    │
   pasos 1-3 escriben el borrador ──────────────────┤
                                                    │
@@ -163,7 +179,7 @@ Tres capas, deliberadamente separadas:
 
 | Capa | Qué guarda | Dónde |
 | --- | --- | --- |
-| **Borrador** | La captura en curso | Context + reducer (memoria) |
+| **Borrador** | La captura en curso | Realm (`BorradorReporte`), con un context por delante |
 | **Cola** | Lo declarado terminado | Realm |
 | **Servidor** | El historial de la obra | React Query |
 
@@ -177,9 +193,19 @@ Tres capas, deliberadamente separadas:
 
 **`null` no es "sin red".** `useNetworkStatus` devuelve `true | false | null`, donde `null` es *todavía no se sabe*. Se compara contra `false`, nunca con `!`. La asimetría manda: el costo de intentar sin conexión es una petición que falla y se reintenta; el de no intentar creyendo que no hay red es **una cola trabada indefinidamente**. Por lo mismo, `isInternetReachable` se compara contra `false` y no contra `true` — NetInfo lo resuelve sondeando un host propio, y en red de obra esa sonda puede fallar con la API respondiendo bien.
 
-**Reintentos con criterio.** Un 4xx no se arregla reintentando; un 5xx o un corte sí. Se clasifica por `ApiError.status`, con 408 y 429 como transitorios. Sin esto, los tres intentos se queman en siete segundos contra un servidor que minutos después habría funcionado — y una falla pasajera se vuelve pérdida permanente.
+**Dos desenlaces, no tres.** Un 4xx no se arregla reintentando; un 5xx, un timeout o un corte sí. Se clasifica por `ApiError.status`, con 408 y 429 como transitorios. **El techo de tres intentos ya no existe** (F42, F48–F50): "se acabaron los intentos" era un tercer final del que no se salía solo, y lo alcanzaba cualquiera con mala señal. Hoy o el servidor dijo que no, o vuelve a la fila.
 
-**La cola se puede rescatar.** Un reporte fallido muestra el motivo real y ofrece **Reintentar** (devuelve el presupuesto completo de intentos: que lo pida una persona significa que sabe algo que el teléfono no) o **Descartar**. La pantalla no llama al worker; devuelve el reporte a `pending` y el worker del provider reacciona.
+**El presupuesto se mide en tiempo.** Espera de 5 s que se duplica hasta un tope de 5 min, y se reinicia al mover algo, al volver la señal o al sincronizar a mano. En una obra donde la señal va y viene por zonas, lo único que separa un fallo de un éxito suele ser esperar. El espaciado lo pone el ciclo, no el lazo: dormir dentro del lazo retrasaba las fotos de los demás reportes.
+
+**El motivo del rechazo se le dice al usuario** (F54). `razonDelServidor` saca la frase del cuerpo de DRF —`detail` o errores por campo—, tira los nombres de campo y recorta los identificadores internos. Solo enseña lo que parece español: el backend corre con `LANGUAGE_CODE = 'en-us'` y sus mensajes de fábrica aparecen cuando el payload va mal formado, que es defecto nuestro y no algo que el usuario pueda corregir. Sin motivo presentable: *"Error inesperado, intenta nuevamente"*.
+
+**La cola se puede rescatar.** Un reporte fallido muestra el motivo real y ofrece **Reintentar** (devuelve el presupuesto completo: que lo pida una persona significa que sabe algo que el teléfono no) o **Descartar**. La pantalla no llama al worker; devuelve el reporte a `pending` y el worker del provider reacciona.
+
+**Y la evidencia detenida también** (F53). Una foto declarada que nunca subió bloquea el documento para siempre —el servidor se niega a generar mientras falte evidencia que su autor dijo haber tomado—. El autor puede soltarla desde el detalle. **Exige señal y lo dice antes de intentarlo**: la fila que estorba vive en el servidor, así que quitarla solo en local dejaría el reporte igual de atorado.
+
+**El historial se pagina** (F47). El servidor entrega de 15 en 15; `useInfiniteQuery` pide la siguiente con medio alto de pantalla por delante. El conteo del encabezado es el `count` de la obra, no el de lo descargado. Entrar a la tab refresca, porque esta lista la escriben otros. **La llave está versionada (`reportesPorObra.v2`)**: cambiar la forma de una consulta bajo la misma llave rehidrata la forma vieja desde AsyncStorage y revienta la pantalla.
+
+**Lo guardado se normaliza en la frontera, no en el consumidor.** Un borrador vive 36 h, una fila en cola puede tardar días y el caché de React Query se persiste: los tres pueden devolver una forma más vieja que el código que la lee. `zona` y `frente` se completan al rehidratar desde Realm (F52), igual que `takenAt`, para que ningún consumidor tenga que acordarse.
 
 **Un solo pipeline de fotos, con el ancho parametrizado.** `ANCHO_FOTO_AVANCE = 1200` y `ANCHO_FOTO_REPORTE = 1920`. Importa porque el bloque de foto se imprime a 4.5": 1200 px ≈ 267 DPI, 1920 ≈ 427.
 
@@ -193,8 +219,8 @@ Ninguna. El módulo no agrega configuración.
 
 La lista viva, con su razonamiento, está en **`docs/adr/ADR-006-reporte-de-actividades.md` § Deuda técnica**. Lo que bloquea o arriesga:
 
-1. **El borrador no se persiste.** Decidido a corregir. La ventana de pérdida va desde que se abre el wizard hasta que se toca "Enviar" — que es la parte más larga del flujo y la que contiene todo el trabajo del usuario.
-2. **`useAdvanceSyncWorker` y `usePhotoSyncWorker` siguen con `!isOnline`.** El defecto que se corrigió aquí sigue vivo en avances; la siembra de `useNetworkStatus` lo mitiga pero no lo cierra.
+1. ~~**El borrador no se persiste.**~~ **Pagada por F43** (4-nov-2026): vive en Realm, con caducidad de 36 h.
+2. ~~**`useAdvanceSyncWorker` y `usePhotoSyncWorker` siguen con `!isOnline`.**~~ **Pagada por F42 y F48–F50** (4-nov-2026): los cuatro workers tratan `null` como "todavía no se sabe".
 3. **La edición desde la app está diferida.** El backend ya acepta PATCH del autor. El camino previsto: reutilizar la sección de Revisión, donde cada bloque ya tiene su ✎ y ya rutea.
 4. **`ReordenarFotos` funciona pero no está optimizado.**
 5. **`getProveedores` sigue en `reporteService.ts`** aunque el roster ya no sea un hecho del reporte.
@@ -202,6 +228,9 @@ La lista viva, con su razonamiento, está en **`docs/adr/ADR-006-reporte-de-acti
 7. **Piezas pendientes de rebuild nativo**: `softwareKeyboardLayoutMode: "pan"` y `expo-media-library`.
 8. **Un reporte `done` con una foto fallida permanente conserva su fila en la cola.** La purga espera a las fotos (F35) y una foto que agotó sus intentos no se va sola. El usuario puede descartar desde el detalle; no hay limpieza automática.
 9. **Dos métricas cambian el 30-oct-2026**: `was_offline` deja de contar los `null` de red como offline (F33) y `es_autor` solo es confiable desde esa fecha (F40).
+10. **Los otros tres workers conservan el código numérico en el texto del error.** Avances, fotos de avance y maquinaria ya reciben el motivo real, pero lo anteponen con *"El servidor rechazó el avance (400)."*. Un renglón en cada uno.
+11. **Un reporte detenido no deja quitarle fotos**: solo Reintentar o Descartar el reporte entero. Si el rechazo es de contenido, el usuario lee el motivo y no tiene con qué actuar.
+12. **El tope de fotos tiene un espejo en el backend y nada lo vigila.** `MAX_FOTOS` y `MAX_FOTOS_POR_REPORTE` se mueven en el mismo despliegue o el POST rebota con 400 — que es lo que pasó el 4-nov-2026. Lo único que los une hoy es un comentario en cada repo.
 
 ---
 

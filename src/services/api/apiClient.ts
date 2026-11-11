@@ -18,6 +18,7 @@ interface RetryableAxiosRequestConfig extends InternalAxiosRequestConfig {
   _retry?: boolean;
 }
 import { API_CONFIG, isDevelopment } from "./config";
+import { razonDelServidor } from "./razonDelServidor";
 
 // Interceptor to add token to requests - prioritizes SecureStore over AsyncStorage
 const addTokenToRequestsInterceptor = (client: AxiosInstance) =>
@@ -175,11 +176,28 @@ export class ApiError extends Error {
   status?: number;
   originalError: unknown;
 
-  constructor(message: string, originalError: unknown, status?: number) {
+  /**
+   * El motivo que dio el servidor, ya en palabras presentables.
+   *
+   * Va aparte de `message` a propósito: `message` siempre trae algo —si no
+   * hubo motivo, la cadena por omisión de quien llamó—, y desde fuera no se
+   * puede distinguir una de otra. Quien necesite decirle al usuario "el
+   * servidor no dijo por qué" tiene que poder saberlo, y `razon === undefined`
+   * es ese dato.
+   */
+  razon?: string;
+
+  constructor(
+    message: string,
+    originalError: unknown,
+    status?: number,
+    razon?: string,
+  ) {
     super(message);
     this.name = "ApiError";
     this.originalError = originalError;
     this.status = status;
+    this.razon = razon;
   }
 }
 
@@ -187,22 +205,28 @@ export const handleGlobalApiError = (
   error: unknown,
   defaultMessage: string,
 ): never => {
+  // Completo y sin filtrar: es lo único que queda para nosotros cuando la
+  // frase que ve el usuario ya salió recortada y sin nombres de campo.
   console.error(defaultMessage, error);
 
-  // Get the appropriate error message
-  let errorMessage = defaultMessage;
   let statusCode: number | undefined;
+  let razon: string | undefined;
 
   if (error instanceof AxiosError) {
     statusCode = error.response?.status;
 
-    // Try to extract API error message if available
-    if (error.response?.data?.message) {
-      errorMessage = error.response.data.message;
-    }
+    /**
+     * **El cuerpo entero, no la llave `message`.**
+     *
+     * Esto buscaba `data.message`, que DRF no escribe nunca: contesta
+     * `{"detail": …}` o `{"campo": ["…"]}`. La extracción nunca encontraba
+     * nada, así que todos los rechazos del servidor —cada uno con su motivo
+     * redactado— llegaban al usuario como la misma frase genérica.
+     */
+    razon = razonDelServidor(error.response?.data);
   }
 
-  throw new ApiError(errorMessage, error, statusCode);
+  throw new ApiError(razon ?? defaultMessage, error, statusCode, razon);
 };
 
 const makeApiRequest = async <T>(

@@ -274,13 +274,25 @@ export function useReporteSyncWorker() {
         });
         return true;
       } catch (error) {
-        const status = error instanceof ApiError ? error.status : undefined;
         const permanente = esPermanente(error);
 
+        /**
+         * Lo que va a leer quien capturó el reporte, y nada más.
+         *
+         * Antes decía "El servidor rechazó el reporte (400)" y a continuación
+         * nuestra cadena por omisión: dos frases para decir dos veces lo
+         * mismo —que no se envió, cosa que el título de la franja ya dice— y
+         * un número que no significa nada para quien está en la obra. El
+         * motivo, que el servidor sí había mandado, se perdía en el camino.
+         *
+         * Cuando no hay motivo presentable se dice eso y no otra cosa. "No
+         * dijo por qué" es verdad desde donde se lee, y prometerle al usuario
+         * una explicación que no tenemos sería peor que no explicar.
+         */
+        const razon = error instanceof ApiError ? error.razon : undefined;
+
         const mensaje = permanente
-          ? `El servidor rechazó el reporte (${status}). ${
-              error instanceof Error ? error.message : ""
-            }`.trim()
+          ? (razon ?? "Error inesperado, intenta nuevamente")
           : error instanceof Error
             ? error.message
             : "Error desconocido al enviar el reporte";
