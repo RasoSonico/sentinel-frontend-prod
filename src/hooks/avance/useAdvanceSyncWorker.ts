@@ -10,6 +10,7 @@ import { submitAdvance } from "../data/api/avanceApi";
 import { AVANCE_QUERY_KEYS } from "../data/query/avanceQueries.const";
 import { PendingAdvanceSubmission } from "src/realm/pendingAdvance/PendingAdvanceSubmission";
 import { ApiError } from "src/services/api/apiClient";
+import { esRechazoPermanente } from "src/services/api/rechazoPermanente";
 
 /**
  * El presupuesto de reintentos se mide en TIEMPO, no en intentos (F50).
@@ -19,16 +20,8 @@ import { ApiError } from "src/services/api/apiClient";
 const ESPERA_BASE_MS = 5_000;
 const ESPERA_MAXIMA_MS = 5 * 60 * 1000;
 
-/**
- * Un 4xx no se arregla reintentando: el servidor entendió y rechazó. Un 5xx,
- * un plazo vencido o un corte, sí. 408 y 429 son 4xx que piden volver.
- */
-const esPermanente = (status: number | undefined): boolean =>
-  status !== undefined &&
-  status >= 400 &&
-  status < 500 &&
-  status !== 408 &&
-  status !== 429;
+/** Ver `rechazoPermanente.ts`: un 401 o un corte vuelven a la cola. */
+const esPermanente = esRechazoPermanente;
 
 const DEBOUNCE_MS = 500;
 

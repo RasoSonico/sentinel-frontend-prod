@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import { useAppSelector } from "src/redux/hooks";
 import { ApiError } from "src/services/api/apiClient";
+import { esRechazoPermanente } from "src/services/api/rechazoPermanente";
 import {
   createCaptura,
   createMaquinaria,
@@ -154,16 +155,8 @@ export function useMaquinariaSyncWorker() {
     };
   }, []);
 
-  /**
-   * Clasificación compartida: un 4xx no se arregla reintentando, un 5xx o un
-   * corte sí. 408 y 429 son 4xx pero significan "vuelve a intentar".
-   */
-  const esPermanente = (status: number | undefined) =>
-    status !== undefined &&
-    status >= 400 &&
-    status < 500 &&
-    status !== 408 &&
-    status !== 429;
+  /** Ver `rechazoPermanente.ts`: un 401 o un corte vuelven a la cola. */
+  const esPermanente = esRechazoPermanente;
 
   const enviarAlta = useCallback(
     async (item: PendingMaquinariaSubmission): Promise<boolean> => {

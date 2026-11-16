@@ -4,8 +4,23 @@ import Constants from "expo-constants";
 const API_URL = Constants.expoConfig?.extra?.apiUrl;
 export const isDevelopment =
   Constants.expoConfig?.extra?.environment === "development";
-const baseURL =
+const PRODUCCION =
   "https://sentinel-backend-app-bcbjhve6fcd6f4fz.mexicocentral-01.azurewebsites.net";
+
+/**
+ * Ambiente de pruebas local: el backend corriendo en la máquina de quien
+ * desarrolla, visto desde el teléfono como `http://localhost:8000` por
+ * `adb reverse`. Llega de la variable `SENTINEL_API_URL` al arrancar Metro
+ * (`app.config.ts`).
+ *
+ * **Solo se obedece en un build de desarrollo.** Una APK que se reparte no
+ * tiene `__DEV__`, así que aunque la variable se quedara puesta en la máquina
+ * que la compila, la app de un usuario no puede salir apuntando a otro lado
+ * que a producción.
+ */
+const dePruebas: string | undefined =
+  Constants.expoConfig?.extra?.apiUrlPruebas || undefined;
+const baseURL = __DEV__ && dePruebas ? dePruebas : PRODUCCION;
 
 export const API_CONFIG = {
   baseURL,
@@ -87,3 +102,6 @@ export const API_CONFIG = {
 
 // Log the configured URL
 console.log("API URL from Expo config:", API_URL);
+if (baseURL !== PRODUCCION) {
+  console.warn(`[API] AMBIENTE DE PRUEBAS: las peticiones van a ${baseURL}`);
+}

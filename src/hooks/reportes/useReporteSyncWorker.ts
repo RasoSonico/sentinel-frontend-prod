@@ -17,6 +17,7 @@ import { useNetworkStatus } from "../utils/useNetworkStatus";
 import { useSnackbar } from "../useSnackbar";
 import { useAppSelector } from "src/redux/hooks";
 import { ApiError } from "src/services/api/apiClient";
+import { esRechazoPermanente } from "src/services/api/rechazoPermanente";
 import { navigateReportes } from "src/navigation/NavigationService";
 import { PendingReporteSubmission } from "src/realm/pendingReporte/PendingReporteSubmission";
 import type { FirmaPayload, ReportePayload } from "src/types/reporte";
@@ -59,13 +60,8 @@ const ESPERA_MAXIMA_MS = 5 * 60 * 1000;
  */
 const esPermanente = (error: unknown): boolean => {
   const status = error instanceof ApiError ? error.status : undefined;
-  return (
-    status !== undefined &&
-    status >= 400 &&
-    status < 500 &&
-    status !== 408 &&
-    status !== 429
-  );
+  // La tabla completa, 401 incluido, en `rechazoPermanente.ts`.
+  return esRechazoPermanente(status);
 };
 
 interface FotoSerializada {

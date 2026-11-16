@@ -1,13 +1,11 @@
 import * as AuthSession from "expo-auth-session";
-import { useDispatch } from "react-redux";
-import { useCallback, useEffect } from "react";
+import { useCallback } from "react";
 import { AuthProvider, AuthProviderConfig } from "src/types/auth";
 
 export const useAzureAuth = (
   config: AuthProviderConfig,
   enabled: boolean = false
 ): AuthProvider => {
-  const dispatch = useDispatch();
 
   const tenantId = config.tenantId;
   const clientId = config.clientId;
@@ -22,7 +20,7 @@ export const useAzureAuth = (
     path: config.path,
   });
 
-  const [request, response, promptAsync] = AuthSession.useAuthRequest(
+  const [request, , promptAsync] = AuthSession.useAuthRequest(
     {
       clientId,
       scopes: config.scopes,
@@ -63,15 +61,18 @@ export const useAzureAuth = (
       }
       return null;
     },
-    [enabled, discovery, dispatch, clientId, redirectUri, request?.codeVerifier]
+    [enabled, discovery, clientId, redirectUri, request?.codeVerifier]
   );
 
-  useEffect(() => {
-    if (enabled && response?.type === "success") {
-      handleAuthResponse(response);
-    }
-  }, [response, enabled, handleAuthResponse]);
-
+  /**
+   * El código de autorización se canjea UNA sola vez, en `login()`.
+   *
+   * Aquí había además un efecto que canjeaba el mismo código cada vez que
+   * `response` cambiaba, y tiraba el resultado. Microsoft acepta un código
+   * una sola vez (AADSTS54005): si el efecto llegaba primero, el canje de
+   * `login()` fallaba, `login()` devolvía `null` y la pantalla se quedaba en
+   * el inicio de sesión sin decir nada — había que tocar el botón otra vez.
+   */
   const login = async (): Promise<AuthSession.TokenResponse | null> => {
     if (!enabled) {
       console.warn("Azure auth provider is not enabled");

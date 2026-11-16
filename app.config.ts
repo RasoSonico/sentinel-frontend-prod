@@ -88,6 +88,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // escribir el id de vuelta ("Cannot read properties of undefined").
     ...config.extra,
     apiUrl: getApiUrl(),
+    // Ambiente de pruebas local. Vacía en cualquier build normal; y aun
+    // puesta, `src/services/api/config.ts` solo la obedece con `__DEV__`.
+    apiUrlPruebas: process.env.SENTINEL_API_URL ?? null,
     environment: process.env.NODE_ENV || "development",
   },
 });

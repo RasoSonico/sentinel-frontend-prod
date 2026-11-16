@@ -52,6 +52,7 @@ import { diasDe, MAX_DIAS, MAX_DIAS_FOTOS, periodoDe } from "./periodo";
 import RenglonDescarga from "./RenglonDescarga";
 import { useObraDeDescargas } from "./SondeoDescargas";
 import type { Descarga, Hoja, Pedido } from "./tipos";
+import { esRechazoPermanente } from "src/services/api/rechazoPermanente";
 
 interface Props {
   visible: boolean;
@@ -218,7 +219,7 @@ const PantallaDescargarDatos: React.FC<Props> = ({ visible, onCerrar }) => {
   const sinFotosEnRango =
     !!est && conFotos && elegidas.length === 1 && est.fotos === 0;
   // La estimación informa; no es requisito para pedir. Solo bloquea si el
-  // servidor RECHAZÓ el pedido (4xx salvo 408 y 429): el alta valida lo mismo
+  // servidor RECHAZÓ el pedido (4xx salvo 401, 408 y 429): el alta valida lo mismo
   // y fallaría igual. Un fallo de red o un 5xx no bloquea: el alta repite las
   // dos protecciones que da la estimación —rango sin fotos y trabajo idéntico
   // en vuelo (ADR-008 B3)— así que pedir sin ella no duplica ni engaña.
@@ -226,12 +227,7 @@ const PantallaDescargarDatos: React.FC<Props> = ({ visible, onCerrar }) => {
     estimacion.error as { response?: { status?: number } } | null
   )?.response?.status;
   const estimacionRechazada =
-    estimacion.isError &&
-    estatusEstimacion !== undefined &&
-    estatusEstimacion >= 400 &&
-    estatusEstimacion < 500 &&
-    estatusEstimacion !== 408 &&
-    estatusEstimacion !== 429;
+    estimacion.isError && esRechazoPermanente(estatusEstimacion);
   const aviso =
     avisoLocal ??
     (estimacionRechazada
