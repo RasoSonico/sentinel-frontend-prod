@@ -330,6 +330,12 @@ El 410 muestra "Actualiza la aplicación para descargar datos" (D9).
 5. **El verde es un color nuevo.** `QueueHeaderButton` solo tiene rojo y naranja; nadie ha visto verde en esa posición y conviene mirarlo en pantalla antes de darlo por bueno.
 6. **`PendingSyncBadge.tsx` es código muerto** que este ADR no limpia.
 
+7. **La versión que muestra Perfil está escrita a mano y no se puede creer.** `PerfilScreen` imprime `SENTINEL v1.0.0` como cadena literal, así que ha dicho lo mismo durante la 1.0.0 y la 1.1.0. **Importa para este ADR**: D9 retira un endpoint y le dice al usuario "actualiza la aplicación", y hoy no hay forma de verificar quién lo hizo — la pantalla contesta lo mismo en los dos casos.
+
+   **No es tarea aparte: va con el trabajo de este ADR**, que de todos modos abre `PerfilScreen` para el distintivo. `expo-constants` ya está instalado (se usa en `services/api/config.ts`), así que es cambiar el literal por `Constants.expoConfig?.version`.
+
+   La fuente de verdad es EAS —`eas.json` declara `appVersionSource: "remote"`, que es por qué las builds salieron bien aunque `package.json`, `app.json` y `app.config.ts` sigan los tres en `1.0.0`—. Esas tres también convienen alinearse, aunque no sean las que mandan, para que leer el repo no engañe.
+
 ---
 
 ## Pendientes de decisión
