@@ -6,6 +6,7 @@ import { getAdvancesByCatalog } from "../../api/avanceApi";
 import { useNetworkStatus } from "src/hooks/utils/useNetworkStatus";
 import { puedeIntentar } from "src/hooks/utils/red";
 import { AvancesByCatalogResponse } from "src/realm/avanceByCatalog/Response";
+import { PhysicalAdvanceResponse } from "src/realm/avanceByCatalog/PhysicalAdvanceResponse";
 import { AVANCE_QUERY_KEYS } from "../avanceQueries.const";
 import {
   parseAdvancesForRealm,
@@ -127,11 +128,22 @@ export const useAdvancesByCatalog = ({
     [realmIds.join(",")],
   );
 
-  // Merge advances from all cached Realm records into a single flat array
+  // Merge advances from all cached Realm records into a single flat array.
+  //
+  // **Copias planas (`toJSON()`), no los objetos vivos de Realm.** Los avances
+  // son objetos incrustados: cada refetch reescribe la lista entera y los
+  // anteriores quedan invalidados. Este arreglo vive en un `useMemo`, así que
+  // entre la escritura y el aviso de Realm que lo recalcula hay renders que
+  // todavía lo leen — y leer un incrustado invalidado truena con "Accessing
+  // object which has been invalidated or deleted". Pasaba al volver a entrar
+  // después de cerrar sesión, en la franja "Hoy" de la Sábana. Una copia plana
+  // puede estar un render atrasada, pero nunca inválida.
   const advances = useMemo(
     () =>
       Array.from(cachedItems).flatMap((item) =>
-        Array.from(item.advances ?? []),
+        Array.from(item.advances ?? []).map(
+          (advance) => advance.toJSON() as unknown as PhysicalAdvanceResponse,
+        ),
       ),
     [cachedItems],
   );
