@@ -19,6 +19,7 @@ interface RetryableAxiosRequestConfig extends InternalAxiosRequestConfig {
 }
 import { API_CONFIG, isDevelopment } from "./config";
 import { razonDelServidor } from "./razonDelServidor";
+import { autorizacionPara, esSinSesion } from "./sinSesion";
 
 // Interceptor to add token to requests - prioritizes SecureStore over AsyncStorage
 const addTokenToRequestsInterceptor = (client: AxiosInstance) =>
@@ -54,11 +55,9 @@ const addTokenToRequestsInterceptor = (client: AxiosInstance) =>
         }
       }
 
-      if (token && config.headers) {
-        config.headers.Authorization = `Bearer ${token}`;
-      } else {
-        console.warn("No authentication token found");
-      }
+      // Sin token no hay petición: `autorizacionPara` lanza `SinSesionError`
+      // y axios no llega a abrir la conexión (ver `sinSesion.ts`).
+      config.headers.Authorization = autorizacionPara(token, config.url);
 
       return config;
     },
@@ -78,6 +77,10 @@ const responseHandlerInterceptor = (client: AxiosInstance) =>
       return response;
     },
     async (error: AxiosError) => {
+      // La petición no salió porque no hay sesión: no hay 401 que atender,
+      // ni refresco que intentar, ni sesión que cerrar otra vez.
+      if (esSinSesion(error)) return Promise.reject(error);
+
       if (error.response) {
         console.error("Response error:", {
           status: error.response.status,
@@ -207,7 +210,9 @@ export const handleGlobalApiError = (
 ): never => {
   // Completo y sin filtrar: es lo único que queda para nosotros cuando la
   // frase que ve el usuario ya salió recortada y sin nombres de campo.
-  console.error(defaultMessage, error);
+  // Sin sesión no es un error que investigar: es el cierre de sesión
+  // alcanzando a las pantallas que seguían montadas.
+  if (!esSinSesion(error)) console.error(defaultMessage, error);
 
   let statusCode: number | undefined;
   let razon: string | undefined;
