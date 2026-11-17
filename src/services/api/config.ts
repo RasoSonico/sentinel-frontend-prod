@@ -1,5 +1,7 @@
 import Constants from "expo-constants";
 
+import { direccionBase } from "./direccionBase";
+
 // API url for expo config
 const API_URL = Constants.expoConfig?.extra?.apiUrl;
 export const isDevelopment =
@@ -18,9 +20,11 @@ const PRODUCCION =
  * que la compila, la app de un usuario no puede salir apuntando a otro lado
  * que a producción.
  */
-const dePruebas: string | undefined =
-  Constants.expoConfig?.extra?.apiUrlPruebas || undefined;
-const baseURL = __DEV__ && dePruebas ? dePruebas : PRODUCCION;
+const baseURL = direccionBase({
+  enDesarrollo: __DEV__,
+  dePruebas: Constants.expoConfig?.extra?.apiUrlPruebas,
+  produccion: PRODUCCION,
+});
 
 export const API_CONFIG = {
   baseURL,
@@ -104,4 +108,11 @@ export const API_CONFIG = {
 console.log("API URL from Expo config:", API_URL);
 if (baseURL !== PRODUCCION) {
   console.warn(`[API] AMBIENTE DE PRUEBAS: las peticiones van a ${baseURL}`);
+} else if (__DEV__) {
+  // Un build de desarrollo sin `SENTINEL_API_URL` le habla a PRODUCCIÓN. Que
+  // se vea: lo que se capture en esta sesión llega a los datos reales.
+  console.warn(
+    "[API] PRODUCCIÓN: este build de desarrollo arrancó sin SENTINEL_API_URL " +
+      "y sus peticiones van al servidor real.",
+  );
 }
