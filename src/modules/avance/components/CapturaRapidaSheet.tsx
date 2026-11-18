@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { View, Text, TouchableOpacity, Image } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import BottomSheet, {
@@ -7,6 +7,7 @@ import BottomSheet, {
 } from "@gorhom/bottom-sheet";
 import { uuid } from "expo-modules-core";
 import BottomSheetBackdrop from "src/components/ui/BottomSheetBackdrop";
+import { useHojaControlada } from "src/hooks/ui/useHojaControlada";
 import { useAdvanceSubmitToQueue } from "src/hooks/avance/useAdvanceSubmitToQueue";
 import { useAdvanceLocation } from "src/hooks/avance/useAdvanceLocation";
 import { usePendingAdvanceQueue } from "src/hooks/avance/usePendingAdvanceQueue";
@@ -59,7 +60,7 @@ const CapturaRapidaSheet: React.FC<Props> = ({
   constructionId,
   origen,
 }) => {
-  const sheetRef = useRef<BottomSheet>(null);
+  const hoja = useHojaControlada(isVisible);
   const [cantidad, setCantidad] = useState("");
   const [notas, setNotas] = useState("");
   const [confirmando, setConfirmando] = useState(false);
@@ -84,14 +85,12 @@ const CapturaRapidaSheet: React.FC<Props> = ({
       setNotas("");
       setConfirmando(false);
       clearPhotos();
-      sheetRef.current?.expand();
       telemetry.trackEvent("captura_rapida_opened", {
         obra_id: constructionId ?? 0,
         origen,
       });
-    } else {
-      sheetRef.current?.close();
     }
+    // Abrir y cerrar la hoja lo hace useHojaControlada.
     // clearPhotos es estable (useCallback en el hook); se omite a propósito
     // para no reiniciar el formulario en cada render del padre
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -135,19 +134,30 @@ const CapturaRapidaSheet: React.FC<Props> = ({
       return;
     }
 
-    const localId = await submitToQueue(
-      { concept: concept.id, quantity: cantidad, notes: notas },
-      {
-        catalogId,
-        catalogName,
-        workItemId: concept.work_item_id,
-        workItemName: concept.work_item_name,
-        conceptDescription: concept.description,
-        constructionId,
-      },
-      photos,
-      formSessionId,
-    );
+    // Una apertura, un envío: un segundo toque —o uno sobre la hoja que se
+    // quedó a la vista tras enviar— no duplica el avance.
+    if (!hoja.tomarEnvio()) return;
+
+    let localId: string;
+    try {
+      localId = await submitToQueue(
+        { concept: concept.id, quantity: cantidad, notes: notas },
+        {
+          catalogId,
+          catalogName,
+          workItemId: concept.work_item_id,
+          workItemName: concept.work_item_name,
+          conceptDescription: concept.description,
+          constructionId,
+        },
+        photos,
+        formSessionId,
+      );
+    } catch (error) {
+      // No se guardó: el usuario puede volver a intentar sin cerrar la hoja.
+      hoja.soltarEnvio();
+      throw error;
+    }
 
     // Tercera capa: antes del sync, deshacer es retirar el item de la cola.
     // Después del sync, la edición inline del detalle ya cubre el caso.
@@ -163,17 +173,18 @@ const CapturaRapidaSheet: React.FC<Props> = ({
   }, [
     concept, catalogId, constructionId, previa, confirmando, cantidad, notas,
     catalogName, photos, formSessionId, submitToQueue, showSnackbar,
-    removeFromQueueWithPhotos, onClose, volumen,
+    removeFromQueueWithPhotos, onClose, volumen, hoja,
   ]);
 
   // Igual que en ConceptoSheet: el sheet permanece montado para que el ref
   // esté vivo cuando el efecto pide expand().
   return (
     <BottomSheet
-      ref={sheetRef}
+      ref={hoja.ref}
       index={-1}
       snapPoints={["85%"]}
       enablePanDownToClose
+      onChange={hoja.onChange}
       onClose={onClose}
       backdropComponent={(props) => (
         <BottomSheetBackdrop {...props} onPress={onClose} />

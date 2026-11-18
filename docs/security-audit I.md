@@ -1,6 +1,6 @@
 # Security audit I — frontend: bitácora de hallazgos y correcciones
 
-Periodo: 12 al 16 de noviembre de 2026. Rama `fix/seguridad`.
+Periodo: 12 al 17 de noviembre de 2026. Rama `fix/seguridad`.
 
 Los hallazgos de la auditoría y sus correcciones en el servidor están en el
 repositorio `sentinel-backend`: `docs/security-audit I.md`.
@@ -18,16 +18,16 @@ sacara al usuario ni le detuviera trabajo en cola.
 4. El APK se actualiza a mano: los usuarios siguen con el instalado hasta
    que decidan cambiarlo.
 
-## Estado al 16-nov-2026
+## Estado al 17-nov-2026
 
 | Cosa | Estado |
 |---|---|
-| Correcciones de sesión | En commit, sin APK nuevo |
-| Dirección de pruebas (`direccionBase`) | Hecha y probada, falta commit |
+| Correcciones de sesión y `direccionBase` | En commit, sin APK nuevo |
+| Hojas de captura que se quedaban a la vista | Hecha y probada en emulador |
 | Auditoría del frontend | Pendiente de correr |
 | APK con todos los parches | Pendiente |
 
-Verificación al cierre: 176 pruebas de lógica OK (`npm run test:logica`), y
+Verificación al cierre: 180 pruebas de lógica OK (`npm run test:logica`), y
 flujos completos de avances, reportes y maquinaria probados en el emulador
 contra el backend local.
 
@@ -40,21 +40,36 @@ contra el backend local.
 | Cerrar sesión y volver a entrar: "object that has been invalidated" | `useAdvancesByCatalog.ts`: los avances de la franja Hoy son copias planas (`toJSON()`), no objetos vivos de Realm | `f80a8e9` |
 | Sin token, la app mandaba la petición sin identificarse | `src/services/api/sinSesion.ts`: sin token no hay petición (`SinSesionError`), y esa petición detenida no se confunde con un rechazo del servidor | `b4ffb16` |
 | No había manera de probar contra un backend local | `SENTINEL_API_URL`, solo obedecida con `__DEV__` | `b2316ab` |
-| Sin esa variable, Expo entregaba `{}` como dirección y toda petición fallaba (`baseURL.replace is not a function`) | `src/services/api/direccionBase.ts`: la dirección de pruebas solo vale si es un texto; aviso en consola cuando un build de desarrollo va a producción | Falta commit |
+| Sin esa variable, Expo entregaba `{}` como dirección y toda petición fallaba (`baseURL.replace is not a function`) | `src/services/api/direccionBase.ts`: la dirección de pruebas solo vale si es un texto; aviso en consola cuando un build de desarrollo va a producción | `0addd4c` |
 
-## Defecto conocido, sin corregir
+## Hojas de captura que se quedaban a la vista tras enviar
 
-El sheet de captura de avance puede reabrirse tras enviar, con el formulario
-intacto, y permitir un segundo envío: avance duplicado sin fotos y contador
-de fotos inflado. Es anterior a este trabajo.
+No era un hallazgo de seguridad, pero rompía la confianza: es anterior a este
+trabajo y está en el APK instalado.
 
-- Dónde: `src/modules/avance/components/CapturaRapidaSheet.tsx`.
-- Causa (por lectura de código, sin confirmar en emulador): `@gorhom/bottom-sheet`
-  reabre el sheet si la altura de la pantalla cambia mientras se cierra
-  (teclado y barra de pestañas), y la app sigue creyendo que está cerrado.
-- Corrección propuesta: que un sheet cerrado no pueda enviar y que cada
-  apertura envíe una sola vez (función pura con prueba); bajar el teclado
-  antes de cerrar y usar `forceClose()`.
+- **Qué veía el usuario:** tras enviar un avance o una actividad de
+  maquinaria, la hoja seguía (o volvía a quedar) a la vista con lo recién
+  capturado. Parecía que no se había guardado; un segundo envío duplicaba el
+  registro.
+- **Causa, reproducida en emulador** (captura rápida de avance, enviando con
+  el teclado arriba): con `adjustResize` Android encoge la pantalla y
+  `@gorhom/bottom-sheet` calcula la posición "cerrada" sobre esa pantalla
+  chica. Al bajar el teclado la pantalla recupera su altura y la hoja se
+  queda a media pantalla, aunque la app la da por cerrada. En maquinaria no
+  se reprodujo en emulador (cinco variantes); se reportó en teléfono físico.
+- **Corrección:** `src/hooks/ui/useHojaControlada.ts`, usado por
+  `CapturaRapidaSheet` y `JornadaSheet`:
+  1. Si el teclado está arriba, se baja y la hoja se cierra cuando terminó de
+     bajar (respaldo a 600 ms).
+  2. `forceClose()` en vez de `close()`: ignora los recálculos de la librería
+     a media animación.
+  3. Autocorrección: si la hoja aparece abierta o el teclado baja con la hoja
+     cerrada, se vuelve a cerrar.
+  4. Candado "una apertura, un envío" (`envioPorApertura.ts`, con prueba).
+     Si el guardado local falla, se suelta para poder reintentar.
+- **Verificado en emulador:** la secuencia que lo reproducía ya cierra la
+  hoja; tres toques seguidos en "Registrar" dejan un solo avance y una sola
+  actividad; la hoja sigue cerrada al cambiar de pestaña y volver.
 
 ## Lineamientos para nuevos desarrollos
 
@@ -73,13 +88,14 @@ de fotos inflado. Es anterior a este trabajo.
    propio archivo, con su `*.test.mjs`.
 8. **Todo cambio se prueba en el emulador contra el entorno de pruebas**
    antes del commit (`docs/Sentinel - Entorno de pruebas.md`).
+9. **Toda hoja con captura y botón de envío usa `useHojaControlada`**: se
+   abre y se cierra con su `ref`, pasa su `onChange` a la hoja y envía solo
+   si `tomarEnvio()` lo permite.
 
 ## Lo que falta
 
-1. Commit de `direccionBase`.
-2. Auditoría del frontend con la skill `security-audit`, y corregir lo que
+1. Auditoría del frontend con la skill `security-audit`, y corregir lo que
    reporte.
-3. Corregir el sheet de captura que se reabre.
-4. APK con todos los parches y una pasada final en teléfono físico.
-5. Revisar en Entra que el registro de la app sea de tipo móvil/escritorio
+2. APK con todos los parches y una pasada final en teléfono físico.
+3. Revisar en Entra que el registro de la app sea de tipo móvil/escritorio
    (duración del refresh token).

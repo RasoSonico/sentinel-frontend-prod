@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { Keyboard, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import BottomSheet, {
   BottomSheetScrollView,
@@ -14,6 +14,7 @@ import { DesignTokens } from "src/styles/designTokens";
 import { control, bloque } from "src/styles/patrones/estiloCerrado";
 import { useCierreDiferido } from "src/hooks/ui/useCierreDiferido";
 import { useTecladoVisible } from "src/hooks/ui/useTecladoVisible";
+import { useHojaControlada } from "src/hooks/ui/useHojaControlada";
 import {
   usePendingCapturaQueue,
   type CapturaParaEncolar,
@@ -127,7 +128,7 @@ const JornadaSheet: React.FC<Props> = ({
   constructionId,
   onRegistrarSalida,
 }) => {
-  const sheetRef = useRef<BottomSheet>(null);
+  const hoja = useHojaControlada(isVisible);
   const snapPoints = useMemo(() => ["70%", "92%"], []);
 
   const cierre = useCierreDiferido();
@@ -202,11 +203,6 @@ const JornadaSheet: React.FC<Props> = ({
       cierre.cerrar();
     }
   }
-
-  useEffect(() => {
-    if (isVisible) sheetRef.current?.expand();
-    else sheetRef.current?.close();
-  }, [isVisible]);
 
   const renderBackdrop = useCallback(
     (props: BottomSheetBackdropProps) => (
@@ -445,19 +441,28 @@ const JornadaSheet: React.FC<Props> = ({
 
   const encolar = (contenido: Contenido) => {
     if (!vista || constructionId === undefined) return false;
+    // Una apertura, un envío: un segundo toque —o uno sobre la hoja que se
+    // quedó a la vista tras enviar— no duplica la captura.
+    if (!hoja.tomarEnvio()) return false;
     const { maquina } = vista;
-    addToQueue({
-      ...contenido,
-      estanciaId: maquina.estanciaId,
-      maquinariaId: maquina.id,
-      // Mientras la máquina no tenga estancia en el servidor, la captura
-      // espera a su alta.
-      maquinariaLocalId: maquina.estanciaId > 0 ? null : maquina.maquinariaLocalId,
-      fecha: hoy,
-      autor,
-      constructionId,
-      maquinariaEtiqueta: `${maquina.tipo} · ${maquina.marca} ${maquina.modelo}`,
-    });
+    try {
+      addToQueue({
+        ...contenido,
+        estanciaId: maquina.estanciaId,
+        maquinariaId: maquina.id,
+        // Mientras la máquina no tenga estancia en el servidor, la captura
+        // espera a su alta.
+        maquinariaLocalId: maquina.estanciaId > 0 ? null : maquina.maquinariaLocalId,
+        fecha: hoy,
+        autor,
+        constructionId,
+        maquinariaEtiqueta: `${maquina.tipo} · ${maquina.marca} ${maquina.modelo}`,
+      });
+    } catch (error) {
+      // No se guardó: el usuario puede volver a intentar sin cerrar la hoja.
+      hoja.soltarEnvio();
+      throw error;
+    }
     return true;
   };
 
@@ -920,10 +925,11 @@ const JornadaSheet: React.FC<Props> = ({
 
   return (
     <BottomSheet
-      ref={sheetRef}
+      ref={hoja.ref}
       index={-1}
       snapPoints={snapPoints}
       enablePanDownToClose
+      onChange={hoja.onChange}
       onClose={onClose}
       backdropComponent={renderBackdrop}
       handleIndicatorStyle={estilos.asa}
