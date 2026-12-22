@@ -31,6 +31,14 @@ import type { FotoBorrador } from "../state/BorradorReporteContext";
  */
 
 const ALTO_FILA = 74;
+const SEPARACION = 8;
+
+/**
+ * Lo que hay de una fila a la siguiente. **Se calcula aquí y no en el gesto**:
+ * el gesto corre en el hilo de la interfaz, donde `sp()` no existe, y llamarla
+ * ahí cerraba la app al arrastrar.
+ */
+const PASO_FILA = sp(ALTO_FILA) + sp(SEPARACION);
 
 interface Props {
   fotos: FotoBorrador[];
@@ -96,12 +104,12 @@ function FilaOrdenable({
     })
     .onUpdate((evento) => {
       desplazamiento.value = evento.translationY;
-      const salto = Math.round(evento.translationY / sp(ALTO_FILA));
+      const salto = Math.round(evento.translationY / PASO_FILA);
       const objetivo = Math.max(0, Math.min(total - 1, indice + salto));
       runOnJS(onArrastrar)(objetivo);
     })
     .onEnd((evento) => {
-      const salto = Math.round(evento.translationY / sp(ALTO_FILA));
+      const salto = Math.round(evento.translationY / PASO_FILA);
       const objetivo = Math.max(0, Math.min(total - 1, indice + salto));
       desplazamiento.value = 0;
       arrastrando.value = false;
@@ -140,7 +148,7 @@ function FilaOrdenable({
 }
 
 const estilos = StyleSheet.create({
-  lista: { gap: sp(8) },
+  lista: { gap: sp(SEPARACION) },
   fila: {
     flexDirection: "row",
     alignItems: "center",

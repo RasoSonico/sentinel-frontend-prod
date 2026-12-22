@@ -28,6 +28,7 @@ import { es } from "date-fns/locale";
 import { useAssignedConstruction } from "src/hooks/data/query/useAvance";
 import { usePendingAdvanceQueue } from "src/hooks/avance/usePendingAdvanceQueue";
 import { usePendingReporteQueue } from "src/hooks/reportes/usePendingReporteQueue";
+import { useBorradorStore } from "src/hooks/reportes/useBorradoresDeReporte";
 import { usePendingCapturaQueue } from "src/hooks/maquinaria/usePendingCapturaQueue";
 import PantallaMiFirma from "src/modules/firma/PantallaMiFirma";
 import PantallaDescargarDatos from "src/modules/descargas/PantallaDescargarDatos";
@@ -35,6 +36,7 @@ import PuntoDescargas from "src/modules/descargas/PuntoDescargas";
 import { useObraDeDescargas } from "src/modules/descargas/SondeoDescargas";
 import { useDescargas } from "src/hooks/descargas/useDescargas";
 import { formatoPesos, hayMonto } from "src/utils/formatoPesos";
+import { avisoDeSalida } from "./avisoDeSalida";
 import { duracionObra } from "./duracionObra";
 
 const PerfilScreen = () => {
@@ -49,6 +51,7 @@ const PerfilScreen = () => {
   const { pendingCount, failedCount, syncingCount } = usePendingAdvanceQueue();
   const { totalCount: reportesSinEnviar } = usePendingReporteQueue();
   const { totalCount: jornadasSinEnviar } = usePendingCapturaQueue();
+  const { contarVigentes } = useBorradorStore();
   // Solo lo usaba el chip de rol (oculto por ahora).
   // const user = useAppSelector(selectUser);
   // "Descargar datos" es del contratista: es quien tiene una obra asignada y
@@ -129,14 +132,13 @@ const PerfilScreen = () => {
       }
     };
 
-    if (unsyncedCount > 0) {
+    // El borrador de reporte no está en ninguna cola, pero también se borra si
+    // entra otra persona.
+    const aviso = avisoDeSalida(unsyncedCount, contarVigentes());
+    if (aviso) {
       Alert.alert(
-        "Tienes capturas sin sincronizar",
-        `${unsyncedCount} ${
-          unsyncedCount === 1 ? "captura no ha llegado" : "capturas no han llegado"
-        } al servidor. Si otra persona inicia sesión en este dispositivo, se ${
-          unsyncedCount === 1 ? "perderá" : "perderán"
-        }.\n\nConéctate y espera a que sincronicen antes de salir.`,
+        aviso.titulo,
+        aviso.texto,
         [
           { text: "Cancelar", style: "cancel" },
           {

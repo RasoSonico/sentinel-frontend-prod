@@ -239,9 +239,9 @@ export function usePendingReporteQueue() {
    * Encola el reporte y sus fotos en UNA sola transacción.
    *
    * El `_id` que devuelve es el `client_id` que viajará en el body. Se acuña
-   * aquí, al encolar, y no al enviar: es lo que hace que un reintento —de la
-   * cola o de un doble toque del usuario— recupere el reporte existente en vez
-   * de crear uno nuevo.
+   * aquí, al encolar, y no al enviar: es lo que hace que un reintento de la
+   * cola recupere el reporte existente en vez de crear uno nuevo. Un segundo
+   * llamado sí crea otro reporte: el doble toque lo frena el wizard.
    */
   const addToQueue = useCallback(
     (data: ReporteEnColaInput): string => {

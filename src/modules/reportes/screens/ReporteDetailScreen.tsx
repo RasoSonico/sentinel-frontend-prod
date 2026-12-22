@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   ActivityIndicator,
@@ -101,10 +101,22 @@ export default function ReporteDetailScreen() {
 
   const { data, isPending } = useReporteDetalle(idResuelto);
 
+  /**
+   * **También por su id de servidor.** En cuanto el servidor devuelve el
+   * reporte, la lista abre la fila remota, que no trae id local. Buscándolo
+   * solo por el local, un reporte propio con una foto detenida se quedaba en
+   * "Enviando" para siempre, sin Reintentar ni Quitar.
+   */
   const enCola = useMemo(
-    () => reportesEnCola.find((r) => r.localId === params.localId),
-    [reportesEnCola, params.localId],
+    () =>
+      reportesEnCola.find(
+        (r) =>
+          r.localId === params.localId ||
+          (idResuelto !== null && r.reporteId === idResuelto),
+      ),
+    [reportesEnCola, params.localId, idResuelto],
   );
+  const localId = params.localId ?? enCola?.localId;
 
   // Solo para el reporte que sigue en cola: el emitido trae su maquinaria
   // congelada y no hay nada que reconstruir. Se lee del día DE ESE reporte,
@@ -176,14 +188,14 @@ export default function ReporteDetailScreen() {
    */
   const localPorRemota = useMemo(() => {
     const mapa = new Map<number, string>();
-    if (!params.localId) return mapa;
-    for (const foto of getPhotosByReporteId(params.localId)) {
+    if (!localId) return mapa;
+    for (const foto of getPhotosByReporteId(localId)) {
       if (foto.fotoRemotaId !== null) {
         mapa.set(foto.fotoRemotaId, foto.localUri);
       }
     }
     return mapa;
-  }, [params.localId, getPhotosByReporteId]);
+  }, [localId, getPhotosByReporteId]);
 
   const datosDelServidor = useMemo<DatosMiniatura | null>(() => {
     if (!data) return null;
@@ -272,15 +284,17 @@ export default function ReporteDetailScreen() {
    * pierda su contenido. Sin esta copia, entre la purga y la respuesta del
    * servidor la pantalla se quedaba en blanco con un indicador — y el usuario
    * veía desaparecer su reporte justo cuando acababa de llegar.
+   *
+   * **En un ref y no en estado.** `datosDeLaCola` es nuevo en cada render, así
+   * que guardarlo en estado volvía a pintar, y pintar volvía a guardarlo: la
+   * pantalla se repintaba sin parar mientras el reporte siguiera en la cola.
    */
-  const [copiaDeLaCola, setCopiaDeLaCola] = useState<DatosMiniatura | null>(
-    null,
-  );
+  const copiaDeLaCola = useRef<DatosMiniatura | null>(null);
   useEffect(() => {
-    if (datosDeLaCola) setCopiaDeLaCola(datosDeLaCola);
+    if (datosDeLaCola) copiaDeLaCola.current = datosDeLaCola;
   }, [datosDeLaCola]);
 
-  const vista = datosDelServidor ?? datosDeLaCola ?? copiaDeLaCola;
+  const vista = datosDelServidor ?? datosDeLaCola ?? copiaDeLaCola.current;
 
   // ── Estado del envío ────────────────────────────────────────────────────
 
@@ -294,7 +308,7 @@ export default function ReporteDetailScreen() {
    * decirle al usuario "se enviará solo al recuperarla" sobre el reporte de
    * otra persona es simplemente falso.
    */
-  const esNuestro = params.localId !== undefined;
+  const esNuestro = localId !== undefined;
   const fotosFaltantes =
     faltanPorError ?? enCola?.fotosPendientes ?? data?.fotos_pendientes ?? 0;
   /**
@@ -636,7 +650,7 @@ export default function ReporteDetailScreen() {
                 Sin este botón, el reporte quedaba bloqueado para siempre sin
                 que nada en la app lo dijera ni ofreciera salida. */}
             {fotosDetenidas > 0 ? (
-              <View style={estilos.acciones}>
+              <View style={estilos.accionesApiladas}>
                 <BotonWizard
                   etiqueta={
                     fotosDetenidas === 1
@@ -853,6 +867,7 @@ const estilos = StyleSheet.create({
     ...(Platform.OS === "android" ? { includeFontPadding: false } : {}),
   },
   acciones: { flexDirection: "row", gap: sp(12) },
+  accionesApiladas: { gap: sp(12) },
   infoCard: {
     flexDirection: "row",
     gap: sp(10),

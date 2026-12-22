@@ -296,6 +296,17 @@ export function useBorradorStore() {
     [realm],
   );
 
+  /**
+   * Cuántos borradores siguen vivos. Se pregunta al cerrar sesión, sin
+   * suscribir la pantalla de Perfil a cada guardado del wizard.
+   */
+  const contarVigentes = useCallback((): number => {
+    const ahora = Date.now();
+    return [...realm.objects(BorradorRealm)].filter(
+      (fila) => !vencido(fila, ahora),
+    ).length;
+  }, [realm]);
+
   /** Id para un borrador nuevo. Se acuña antes de abrir el wizard. */
   const nuevoBorradorId = useCallback(() => uuid.v4(), []);
 
@@ -307,6 +318,7 @@ export function useBorradorStore() {
     leerUltimaSeccion,
     marcarSeccion,
     nuevoBorradorId,
+    contarVigentes,
   };
 }
 

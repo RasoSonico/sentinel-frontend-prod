@@ -14,6 +14,7 @@ import { DesignTokens } from "src/styles/designTokens";
 import { control, bloque } from "src/styles/patrones/estiloCerrado";
 import { useCierreDiferido } from "src/hooks/ui/useCierreDiferido";
 import { useTecladoVisible } from "src/hooks/ui/useTecladoVisible";
+import { useSharedValue } from "react-native-reanimated";
 import { useHojaControlada } from "src/hooks/ui/useHojaControlada";
 import {
   usePendingCapturaQueue,
@@ -128,7 +129,8 @@ const JornadaSheet: React.FC<Props> = ({
   constructionId,
   onRegistrarSalida,
 }) => {
-  const hoja = useHojaControlada(isVisible);
+  const indiceHoja = useSharedValue(-1);
+  const hoja = useHojaControlada(isVisible, indiceHoja);
   const snapPoints = useMemo(() => ["70%", "92%"], []);
 
   const cierre = useCierreDiferido();
@@ -926,6 +928,7 @@ const JornadaSheet: React.FC<Props> = ({
   return (
     <BottomSheet
       ref={hoja.ref}
+      animatedIndex={indiceHoja}
       index={-1}
       snapPoints={snapPoints}
       enablePanDownToClose

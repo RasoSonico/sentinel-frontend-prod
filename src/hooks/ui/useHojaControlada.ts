@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { Keyboard } from "react-native";
+import type { SharedValue } from "react-native-reanimated";
 import type BottomSheet from "@gorhom/bottom-sheet";
 
+import { debeForzarCierre } from "./cierreForzado";
 import { puedeEnviar } from "./envioPorApertura";
 
 /** Si Android no avisa que el teclado bajó, la hoja se cierra de todos modos. */
@@ -31,17 +33,28 @@ const ASENTAR_MS = 150;
  * 3. **Autocorrección:** si la hoja aparece abierta o el teclado baja
  *    mientras la app la da por cerrada, se vuelve a cerrar.
  *
+ * El cierre forzado solo se pide si se ve algo de la hoja (`cierreForzado`):
+ * pedirlo sobre una hoja ya cerrada la dejaba sin poder volver a abrir. Para
+ * saberlo, la hoja recibe el mismo `indice` en su `animatedIndex`; se crea
+ * en el componente (`useSharedValue(-1)`) para pasarlo a los dos.
+ *
  * Además entrega el candado "una apertura, un envío" (`envioPorApertura`).
  */
-export function useHojaControlada(isVisible: boolean) {
+export function useHojaControlada(
+  isVisible: boolean,
+  /** El `animatedIndex` de la hoja: -1 cerrada, 0 abierta. */
+  indice: SharedValue<number>,
+) {
   const ref = useRef<BottomSheet>(null);
   const abierta = useRef(isVisible);
   abierta.current = isVisible;
   const enviada = useRef(false);
 
   const asegurarCerrada = useCallback(() => {
-    if (!abierta.current) ref.current?.forceClose();
-  }, []);
+    if (debeForzarCierre({ abierta: abierta.current, indice: indice.value })) {
+      ref.current?.forceClose();
+    }
+  }, [indice]);
 
   useEffect(() => {
     if (isVisible) {
@@ -50,7 +63,7 @@ export function useHojaControlada(isVisible: boolean) {
       return;
     }
     if (!Keyboard.isVisible()) {
-      ref.current?.forceClose();
+      asegurarCerrada();
       return;
     }
     const cerrar = () => {

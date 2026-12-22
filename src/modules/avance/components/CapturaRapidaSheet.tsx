@@ -7,6 +7,7 @@ import BottomSheet, {
 } from "@gorhom/bottom-sheet";
 import { uuid } from "expo-modules-core";
 import BottomSheetBackdrop from "src/components/ui/BottomSheetBackdrop";
+import { useSharedValue } from "react-native-reanimated";
 import { useHojaControlada } from "src/hooks/ui/useHojaControlada";
 import { useAdvanceSubmitToQueue } from "src/hooks/avance/useAdvanceSubmitToQueue";
 import { useAdvanceLocation } from "src/hooks/avance/useAdvanceLocation";
@@ -60,7 +61,8 @@ const CapturaRapidaSheet: React.FC<Props> = ({
   constructionId,
   origen,
 }) => {
-  const hoja = useHojaControlada(isVisible);
+  const indiceHoja = useSharedValue(-1);
+  const hoja = useHojaControlada(isVisible, indiceHoja);
   const [cantidad, setCantidad] = useState("");
   const [notas, setNotas] = useState("");
   const [confirmando, setConfirmando] = useState(false);
@@ -181,6 +183,7 @@ const CapturaRapidaSheet: React.FC<Props> = ({
   return (
     <BottomSheet
       ref={hoja.ref}
+      animatedIndex={indiceHoja}
       index={-1}
       snapPoints={["85%"]}
       enablePanDownToClose

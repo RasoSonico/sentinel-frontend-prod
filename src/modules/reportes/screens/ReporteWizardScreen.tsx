@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { telemetry } from "src/services/telemetry";
@@ -145,6 +145,8 @@ function Wizard({
 
   const [confirmando, setConfirmando] = useState(false);
   const [guardando, setGuardando] = useState(false);
+  /** Un borrador, un envío: cada paso por la cola crea un reporte distinto. */
+  const enviadoRef = useRef(false);
 
   /**
    * Apunta la sección en cuanto se entra a ella, no al salir del wizard.
@@ -339,12 +341,14 @@ function Wizard({
   // ── Guardado ────────────────────────────────────────────────────────────
 
   const guardar = useCallback(() => {
+    if (enviadoRef.current) return;
     setGuardando(true);
     try {
       const salida = submitToQueue(borrador, {
         constructionId,
         constructionName,
       });
+      enviadoRef.current = true;
       telemetry.trackEvent("reporte_actividades_saved", {
         obra_id: constructionId,
         actividades_count: borrador.actividades.length,

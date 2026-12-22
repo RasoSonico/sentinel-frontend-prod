@@ -32,6 +32,11 @@ export default function ReporteWizardRoute() {
    * que es lo que impide que el "atrás" del sistema devuelva al usuario a un
    * borrador ya enviado.
    *
+   * **Es `popTo` y no `navigate`.** Desde React Navigation 7 `navigate` ya no
+   * regresa a una pantalla que está debajo: apila otra. El wizard se quedaba
+   * vivo y "atrás" volvía al reporte enviado con "Enviar reporte" encendido;
+   * tocarlo lo mandaba duplicado.
+   *
    * Antes esto reemplazaba la ruta por el detalle del reporte identificado por
    * su id LOCAL, y el botón que decía "Ir a mis reportes" no llevaba a la
    * lista. Cuando el worker purgaba la copia local, ese id dejaba de resolver
@@ -39,7 +44,7 @@ export default function ReporteWizardRoute() {
    */
   const irAMisReportes = useCallback(
     (localId: string) => {
-      navigation.navigate("ReportSelection", { recienGuardado: localId });
+      navigation.popTo("ReportSelection", { recienGuardado: localId });
     },
     [navigation],
   );
